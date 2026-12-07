@@ -120,6 +120,35 @@
 
 请使用 `release/v6.1` 分支，避免使用 `v6.1` 发布标签；该标签在 ESP32-C3 上存在 Wi-Fi 初始化失败的报告，详见 [#2344](https://github.com/78/xiaozhi-esp32/issues/2344)。切换 SDK 版本后，请在 ESP-IDF 目录执行 `git submodule update --init --recursive`，重新加载其 `export.sh`，并在本项目中执行 `idf.py fullclean` 后重新编译。
 
+#### ATK-DNESP32S3：中文固件与“你好百应”唤醒词
+
+以下步骤以 Windows 上的 `alientek/atk-dnesp32s3`、ESP-IDF v6.1 和串口 `COM12` 为例。构建前先通过 `scripts/build.py` 选择 `zh-CN` 和 `wn9_nihaobaiying_tts2`；仅修改界面提示文字不会改变实际唤醒模型。
+
+**VS Code ESP-IDF 插件：**
+
+1. 用下方命令行的构建命令配置并编译一次，使当前项目的 `sdkconfig` 选中中文和“你好百应”模型。以后不更换板型、语言或唤醒词时，可直接使用插件构建。
+2. 确认 VS Code 底部状态栏显示 ESP-IDF v6.1、`esp32s3` 和 `COM12`。若串口不同，通过命令面板中的 `ESP-IDF: Select Port to Use` 选择实际端口。
+3. 按 `Ctrl+Shift+P`，运行 `ESP-IDF: Build your Project`。
+4. 构建完成后运行 `ESP-IDF: Flash your Project`，选择 UART 烧录方式。也可以运行 `ESP-IDF: Build, Flash and Monitor` 一次完成构建、烧录和串口监视。
+
+插件使用当前项目的 `sdkconfig`。如果重新运行 `scripts/build.py` 时省略 `--wake-word`，中文构建会恢复默认的“你好小智”，因此要继续使用“你好百应”就需保留该参数。
+
+**PowerShell 命令行：**
+
+```powershell
+cd C:\job_docs\xiaozhi_ai\xiaozhi-esp32
+. 'C:\Espressif\tools\Microsoft.v6.1.PowerShell_profile.ps1'
+
+.\.venv\Scripts\python.exe scripts\build.py alientek/atk-dnesp32s3 --name atk-dnesp32s3 --language zh-CN --wake-word wn9_nihaobaiying_tts2
+.\.venv\Scripts\python.exe C:\esp\v6.1\esp-idf\tools\idf.py -p COM12 flash
+```
+
+需要查看设备启动日志时，运行下面的命令；按 `Ctrl+]` 退出监视器。ESP-IDF 安装位置或串口不同的电脑应替换相应路径和端口。
+
+```powershell
+.\.venv\Scripts\python.exe C:\esp\v6.1\esp-idf\tools\idf.py -p COM12 monitor
+```
+
 ### 开发者文档
 
 - [自定义开发板指南](docs/custom-board_zh.md) - 学习如何为小智 AI 创建自定义开发板

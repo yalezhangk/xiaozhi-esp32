@@ -1,19 +1,137 @@
-#include "wifi_board.h"
-#include "codecs/es8388_audio_codec.h"
-#include "display/lcd_display.h"
 #include "application.h"
 #include "button.h"
+#include "codecs/es8388_audio_codec.h"
 #include "config.h"
+#include "display/lcd_display.h"
+#include "esp_video.h"
 #include "i2c_device.h"
 #include "led/single_led.h"
-#include "esp_video.h"
+#include "mcp_server.h"
+#include "qrcodegen.h"
+#include "wifi_board.h"
 
-#include <esp_log.h>
-#include <esp_lcd_panel_vendor.h>
 #include <driver/i2c_master.h>
 #include <driver/spi_common.h>
+#include <esp_lcd_panel_vendor.h>
+#include <esp_log.h>
+#include <array>
+#include <cstdio>
 
 #define TAG "atk_dnesp32s3"
+
+namespace {
+
+constexpr char kNameplateUrl[] = "http://106.15.190.13:8080/nameplate/index.html?cabinet=AH%02d";
+
+class NameplateDisplay : public SpiLcdDisplay {
+public:
+    using SpiLcdDisplay::SpiLcdDisplay;
+
+    static constexpr int kQrSize = 216;
+
+    void SetupUI() override {
+        SpiLcdDisplay::SetupUI();
+        DisplayLockGuard lock(this);
+        if (!lock || nameplate_overlay_ != nullptr) {
+            return;
+        }
+
+        nameplate_overlay_ = lv_obj_create(lv_screen_active());
+        lv_obj_set_size(nameplate_overlay_, width_, height_);
+        lv_obj_set_pos(nameplate_overlay_, 0, 0);
+        lv_obj_set_style_radius(nameplate_overlay_, 0, 0);
+        lv_obj_set_style_border_width(nameplate_overlay_, 0, 0);
+        lv_obj_set_style_pad_all(nameplate_overlay_, 0, 0);
+        lv_obj_set_style_bg_color(nameplate_overlay_, lv_color_white(), 0);
+        lv_obj_set_style_bg_opa(nameplate_overlay_, LV_OPA_COVER, 0);
+
+        qr_ = lv_canvas_create(nameplate_overlay_);
+        lv_canvas_set_buffer(qr_, qr_buffer_.data(), kQrSize, kQrSize, LV_COLOR_FORMAT_I1);
+        lv_canvas_set_palette(qr_, 0, lv_color_to_32(lv_color_white(), LV_OPA_COVER));
+        lv_canvas_set_palette(qr_, 1, lv_color_to_32(lv_color_black(), LV_OPA_COVER));
+        lv_obj_set_pos(qr_, 4, 12);
+
+        cabinet_id_ = lv_label_create(nameplate_overlay_);
+        lv_obj_set_pos(cabinet_id_, 228, 48);
+        lv_obj_set_width(cabinet_id_, 84);
+        lv_obj_set_style_text_color(cabinet_id_, lv_color_black(), 0);
+        lv_obj_set_style_text_align(cabinet_id_, LV_TEXT_ALIGN_CENTER, 0);
+
+        lv_obj_t* hint = lv_label_create(nameplate_overlay_);
+        lv_obj_set_pos(hint, 228, 126);
+        lv_obj_set_width(hint, 84);
+        lv_obj_set_style_text_color(hint, lv_color_black(), 0);
+        lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
+        lv_label_set_text(hint, "SCAN QR\n\nHOLD BOOT\nTO CLOSE");
+        lv_obj_add_flag(nameplate_overlay_, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    bool ShowNameplate(int cabinet_number) {
+        if (cabinet_number < 1 || cabinet_number > 10) {
+            return false;
+        }
+        char id[5];
+        std::snprintf(id, sizeof(id), "AH%02d", cabinet_number);
+        char content[sizeof(kNameplateUrl) + 1];
+        int length = std::snprintf(content, sizeof(content), kNameplateUrl, cabinet_number);
+        if (length < 0 || length >= static_cast<int>(sizeof(content))) {
+            return false;
+        }
+
+        constexpr int kMaxVersion = 15;
+        uint8_t temp[qrcodegen_BUFFER_LEN_FOR_VERSION(kMaxVersion)];
+        uint8_t code[qrcodegen_BUFFER_LEN_FOR_VERSION(kMaxVersion)];
+        if (!qrcodegen_encodeText(content, temp, code, qrcodegen_Ecc_MEDIUM, 1, kMaxVersion,
+                                  qrcodegen_Mask_AUTO, true)) {
+            return false;
+        }
+
+        const int modules = qrcodegen_getSize(code);
+        const int scale = kQrSize / (modules + 8);
+        if (scale < 2) {
+            return false;
+        }
+        const int origin = (kQrSize - modules * scale) / 2;
+
+        DisplayLockGuard lock(this);
+        if (!lock || qr_ == nullptr) {
+            return false;
+        }
+        lv_canvas_fill_bg(qr_, lv_color_black(), LV_OPA_COVER);
+        for (int y = 0; y < modules; ++y) {
+            for (int x = 0; x < modules; ++x) {
+                if (!qrcodegen_getModule(code, x, y)) {
+                    continue;
+                }
+                for (int dy = 0; dy < scale; ++dy) {
+                    for (int dx = 0; dx < scale; ++dx) {
+                        lv_canvas_set_px(qr_, origin + x * scale + dx, origin + y * scale + dy,
+                                         lv_color_hex(1), LV_OPA_COVER);
+                    }
+                }
+            }
+        }
+        lv_label_set_text(cabinet_id_, id);
+        lv_obj_remove_flag(nameplate_overlay_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_move_foreground(nameplate_overlay_);
+        return true;
+    }
+
+    void HideNameplate() {
+        DisplayLockGuard lock(this);
+        if (lock && nameplate_overlay_ != nullptr) {
+            lv_obj_add_flag(nameplate_overlay_, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+
+private:
+    lv_obj_t* nameplate_overlay_ = nullptr;
+    lv_obj_t* qr_ = nullptr;
+    lv_obj_t* cabinet_id_ = nullptr;
+    std::array<uint8_t, 8 + (kQrSize / 8) * kQrSize> qr_buffer_{};
+};
+
+}  // namespace
 
 class XL9555 : public I2cDevice {
 public:
@@ -47,7 +165,7 @@ class atk_dnesp32s3 : public WifiBoard {
 private:
     i2c_master_bus_handle_t i2c_bus_;
     Button boot_button_;
-    LcdDisplay* display_;
+    NameplateDisplay* display_;
     XL9555* xl9555_;
     EspVideo* camera_;
 
@@ -92,6 +210,26 @@ private:
             }
             app.ToggleChatState();
         });
+        boot_button_.OnLongPress([this]() {
+            Application::GetInstance().Schedule([this]() { display_->HideNameplate(); });
+        });
+    }
+
+    void InitializeTools() {
+        McpServer::GetInstance().AddTool(
+            "self.nameplate.show_qr",
+            "When the user asks to see the nameplate of switchgear cabinet 1 to 10, call this "
+            "tool with its number. Show a QR code linking to the nameplate page on this "
+            "device's screen. Cabinet numbers match the POI-MV switchgear. Do not use "
+            "this tool for alarms or live operating values.",
+            PropertyList({Property("cabinet_number", kPropertyTypeInteger, 1, 10)}),
+            [this](const PropertyList& properties) -> ToolResult {
+                int number = properties["cabinet_number"].value<int>();
+                if (!display_->ShowNameplate(number)) {
+                    return std::unexpected("Failed to display nameplate QR code");
+                }
+                return true;
+            });
     }
 
     void InitializeSt7789Display() {
@@ -126,7 +264,7 @@ private:
         esp_lcd_panel_invert_color(panel, DISPLAY_BACKLIGHT_OUTPUT_INVERT);
         esp_lcd_panel_swap_xy(panel, DISPLAY_SWAP_XY); 
         esp_lcd_panel_mirror(panel, DISPLAY_MIRROR_X, DISPLAY_MIRROR_Y);
-        display_ = new SpiLcdDisplay(panel_io, panel,
+        display_ = new NameplateDisplay(panel_io, panel,
                                     DISPLAY_WIDTH, DISPLAY_HEIGHT, DISPLAY_OFFSET_X, DISPLAY_OFFSET_Y, DISPLAY_MIRROR_X, DISPLAY_MIRROR_Y, DISPLAY_SWAP_XY);
     }
 
@@ -188,6 +326,7 @@ public:
         InitializeSpi();
         InitializeSt7789Display();
         InitializeButtons();
+        InitializeTools();
         InitializeCamera();
     }
 

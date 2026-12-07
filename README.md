@@ -2,6 +2,37 @@
 
 (English | [中文](README_zh.md) | [日本語](README_ja.md))
 
+```powershell
+# 命令行build、烧录，烧录为你好，百应
+cd C:\job_docs\xiaozhi_ai\xiaozhi-esp32
+. 'C:\Espressif\tools\Microsoft.v6.1.PowerShell_profile.ps1'
+
+.\.venv\Scripts\python.exe scripts\build.py alientek/atk-dnesp32s3 --name atk-dnesp32s3 --language zh-CN --wake-word wn9_nihaobaiying_tts2
+
+.\.venv\Scripts\python.exe C:\esp\v6.1\esp-idf\tools\idf.py -p COM12 flash
+
+# 查看启动日志
+.\.venv\Scripts\python.exe C:\esp\v6.1\esp-idf\tools\idf.py -p COM12 monitor
+
+```
+
+```powershell
+
+cd C:\job_docs\xiaozhi_ai\xiaozhi-esp32
+. C:\Espressif\tools\Microsoft.v6.1.PowerShell_profile.ps1
+$env:PYTHONUTF8 = '1'
+$env:IDF_CCACHE_ENABLE = '0'
+New-Item -ItemType Directory .tmp -Force | Out-Null
+$env:TEMP = (Resolve-Path .tmp).Path
+$env:TMP = $env:TEMP
+$env:TMPDIR = $env:TEMP
+
+.\.venv\Scripts\python.exe scripts\build.py alientek/atk-dnesp32s3 --name atk-dnesp32s3
+cd build
+..\.venv\Scripts\python.exe -m esptool --chip esp32s3 --port COM12 -b 460800 --before default-reset --after hard-reset write-flash '@flash_args'
+```
+
+
 ## Introduction
 
 👉 [Human: Give AI a camera vs AI: Instantly finds out the owner hasn't washed hair for three days【bilibili】](https://www.bilibili.com/video/BV1bpjgzKEhd/)

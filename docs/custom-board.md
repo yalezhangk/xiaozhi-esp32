@@ -386,9 +386,9 @@ python scripts/build.py my-custom-board \
   --wake-word wn9_jarvis_tts
 ```
 
-The project's Kconfig default language is English (`en-US`). `scripts/build.py`
-also selects English when `--language` is omitted, including when the previous
-build used another language. Pass `--language zh-CN` for Chinese, or another
+The project's Kconfig default language is Chinese (`zh-CN`). `scripts/build.py`
+also selects Chinese when `--language` is omitted, including when the previous
+build used another language. Pass `--language en-US` for English, or another
 locale listed under `main/assets/locales/`. This selects interface text and
 voice prompts. When `--wake-word` is omitted on a supported board, the script
 selects "你好小智" for `zh-CN` and `zh-TW`, and "Hi ESP" for every other language.
