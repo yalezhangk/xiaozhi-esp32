@@ -13,6 +13,7 @@
 #include <functional>
 #include <cstdint>
 #include <vector>
+#include <utility>
 
 #include "protocol.h"
 #include "ota.h"
@@ -69,6 +70,13 @@ public:
     void Run();
 
     DeviceState GetDeviceState() const { return state_machine_.GetState(); }
+    bool IsVoiceServiceConnected() const {
+        return protocol_ && protocol_->IsAudioChannelOpened();
+    }
+    int AddDeviceStateListener(DeviceStateMachine::StateCallback callback) {
+        return state_machine_.AddStateChangeListener(std::move(callback));
+    }
+    void RemoveDeviceStateListener(int id) { state_machine_.RemoveStateChangeListener(id); }
     bool IsVoiceDetected() const { return audio_service_.IsVoiceDetected(); }
     
     /**

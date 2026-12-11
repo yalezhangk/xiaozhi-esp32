@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "dataset_version": "pix-demo-20261208-v1",
+  "generator_version": "1.0.0",
+  "algorithm_version": "demo-model-1",
+  "device_id": "PIX-AH01",
+  "seed": 20261208,
+  "timezone": "Asia/Shanghai",
+  "history_start": "2026-06-01T00:00:00+08:00",
+  "history_end": "2026-12-01T00:00:00+08:00",
+  "sampling_seconds": 900,
+  "tick_seconds": 30,
+  "max_tick": 2879,
+  "default_scene": "thermal",
+  "scene_ids": ["normal", "thermal", "humid", "breaker", "pd", "combined"],
+  "web_base_url": null,
+  "demo": true
+}

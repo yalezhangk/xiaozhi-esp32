@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "dataset_version": "phase0-01",
+  "device_id": "PIX-AH01",
+  "scene_id": "thermal",
+  "snapshot_id": "phase0-fixed",
+  "demo": true,
+  "point_id": "T08",
+  "as_of": 1796601600,
+  "temperature_c": 68.5,
+  "ambient_c": 25.0
+}

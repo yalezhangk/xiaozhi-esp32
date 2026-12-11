@@ -1167,6 +1167,12 @@ if(CONFIG_IDF_TARGET_ESP32S3)
 endif()
 
 set(MAIN_PRIV_REQUIRES_EXTRA "")
+if(CONFIG_BOARD_TYPE_ATK_DNESP32S3)
+    list(APPEND MAIN_PRIV_REQUIRES_EXTRA esp_driver_sdspi)
+    # Reuse the existing standalone encoder without enabling global LVGL QR widgets.
+    list(APPEND SOURCES "${CMAKE_SOURCE_DIR}/managed_components/espressif2022__esp_emote_gfx/src/lib/qrcode/qrcodegen.c")
+    list(APPEND INCLUDE_DIRS "${CMAKE_SOURCE_DIR}/managed_components/espressif2022__esp_emote_gfx/src/lib/qrcode")
+endif()
 if(CONFIG_XIAOZHI_NETWORK_ETHERNET AND CONFIG_XIAOZHI_ETH_PHY_IP101)
     list(APPEND MAIN_PRIV_REQUIRES_EXTRA espressif__ip101)
 endif()

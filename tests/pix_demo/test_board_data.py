@@ -1,0 +1,790 @@
+"""Execute the firmware C++ data layer against real version packages on Windows."""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from typing import Any, Iterator
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools/pix_demo"))
+
+from contract import (
+    HEADER,
+    MISSING,
+    json_bytes,
+    load_config,
+    read_bin,
+    read_json,
+    schemas,
+)
+from package_tools import install
+from check_firmware import contains_history_header
+from contract import write_json
+from generate_data import generate
+from contract import DemoConfig, snapshot
+
+CONFIG = load_config(ROOT / "tools/pix_demo/demo_config.json")
+SOURCE = ROOT / "dist/pix_demo_tf/pix_demo/versions" / CONFIG.dataset_version
+PROBE = Path(
+    os.environ.get("PIX_DATA_PROBE", ROOT / ".tmp/pix_data_probe.exe")
+)
+
+
+class Probe:
+    def __init__(self, root: Path, fast: bool = False) -> None:
+        self.calls = 0
+        self.max_raw_bytes = 0
+        self.max_wrapped_bytes = 0
+        self.timings: dict[str, float] = {}
+        self.process = subprocess.Popen(
+            [str(PROBE), str(root), *(["--fast"] if fast else [])],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            bufsize=1,
+        )
+
+    def query(self, tool: str, **parameters: Any) -> dict[str, Any]:
+        assert self.process.stdin is not None
+        assert self.process.stdout is not None
+        start = time.perf_counter()
+        self.process.stdin.write(
+            json.dumps({"tool": tool} | parameters) + "\n"
+        )
+        self.process.stdin.flush()
+        result = self.process.stdout.readline()
+        if not result:
+            raise RuntimeError(f"C++ runner exited with {self.process.poll()}")
+        if len(result.encode("utf-8")) > 6145:
+            raise AssertionError("C++ result exceeds the MCP payload budget")
+        self.calls += 1
+        self.max_raw_bytes = max(
+            self.max_raw_bytes, len(result.rstrip("\n").encode("utf-8"))
+        )
+        wrapped = {
+            "content": [{"type": "text", "text": result.rstrip("\n")}],
+            "isError": False,
+        }
+        self.max_wrapped_bytes = max(
+            self.max_wrapped_bytes, len(json_bytes(wrapped))
+        )
+        self.timings[tool] = max(
+            self.timings.get(tool, 0), time.perf_counter() - start
+        )
+        return json.loads(result)
+
+    def close(self) -> None:
+        if self.process.stdin:
+            self.process.stdin.close()
+        self.process.wait(timeout=10)
+        if self.process.stdout:
+            self.process.stdout.close()
+        if self.process.stderr:
+            error = self.process.stderr.read()
+            self.process.stderr.close()
+            if self.process.returncode:
+                raise RuntimeError(error)
+
+
+@unittest.skipUnless(PROBE.exists(), "Build the native C++ data runner first")
+class BoardDataTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.temporary = tempfile.TemporaryDirectory(dir=ROOT / ".tmp")
+        cls.card = Path(cls.temporary.name) / "pix_demo"
+        cls.version = install(SOURCE, cls.card)
+        (cls.card / "CURRENT").write_text(
+            CONFIG.dataset_version + "\n", encoding="ascii"
+        )
+        cls.probe = Probe(cls.card)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        write_json(
+            ROOT / ".tmp/pix-phase2-native-metrics.json",
+            {
+                "native_windows_only": True,
+                "calls": cls.probe.calls,
+                "max_result_bytes": cls.probe.max_raw_bytes,
+                "max_mcp_content_bytes": cls.probe.max_wrapped_bytes,
+                "maximum_seconds_by_tool": cls.probe.timings,
+                "hardware_timing_and_memory": "NOT RUN",
+            },
+        )
+        cls.probe.close()
+        cls.temporary.cleanup()
+
+    @contextlib.contextmanager
+    def change(
+        self, relative: str, data: bytes, rehash: bool = False
+    ) -> Iterator[None]:
+        target = self.version / relative
+        original = target.read_bytes()
+        manifest_file = self.version / "manifest.json"
+        manifest_bytes = manifest_file.read_bytes()
+        target.write_bytes(data)
+        if rehash and relative != "manifest.json":
+            manifest = json.loads(manifest_bytes)
+            manifest["files"][relative].update(
+                sha256=hashlib.sha256(data).hexdigest(),
+                bytes=len(data),
+            )
+            manifest_file.write_bytes(json_bytes(manifest))
+        try:
+            yield
+        finally:
+            target.write_bytes(original)
+            manifest_file.write_bytes(manifest_bytes)
+            self.assertTrue(self.probe.query("__reload")["ready"])
+
+    def test_fast_start_checks_home_before_background_package(self) -> None:
+        probe = Probe(self.card, fast=True)
+        try:
+            initial = probe.query("__validation")
+            self.assertTrue(initial["ready"])
+            self.assertTrue(initial["pending"])
+            self.assertLess(initial["hash_calls"], 10)
+            self.assertEqual(probe.query("get_overview")["status"], "ok")
+            while probe.query("__validation")["pending"]:
+                self.assertTrue(probe.query("__validation", step=True)["ready"])
+            self.assertFalse(probe.query("__validation")["pending"])
+        finally:
+            probe.close()
+
+    def test_01_current_five_modules_and_six_scenes(self) -> None:
+        for scene in CONFIG.scene_ids:
+            baseline = read_json(
+                SOURCE / "scenarios" / scene / "baseline.json"
+            )
+            for language in ("zh-CN", "en"):
+                overview = self.probe.query(
+                    "get_overview", scene=scene, language=language
+                )
+                self.assertEqual(overview["status"], "ok", overview)
+                self.assertEqual(
+                    overview["data"]["health"], baseline["health"]
+                )
+                self.assertEqual(
+                    overview["data"]["positions"], baseline["positions"]
+                )
+                self.assertEqual(
+                    overview["passport"]["status"], "static_entry"
+                )
+                self.assertEqual(
+                    overview["passport"]["url"],
+                    "http://106.15.190.13:8080/nameplate/pix/",
+                )
+                for tool, module, extra in (
+                    ("get_environment", "environment", {}),
+                    ("get_pd", "pd", {}),
+                    ("get_protection", "electrical", {}),
+                    ("get_breaker", "breaker_life", {"section": "life"}),
+                ):
+                    result = self.probe.query(
+                        tool, scene=scene, language=language, **extra
+                    )
+                    self.assertEqual(result["status"], "ok", result)
+                    if tool == "get_protection":
+                        self.assertEqual(
+                            result["data"]["configured_functions"],
+                            ["50/51", "50N/51N"],
+                        )
+                        self.assertTrue(result["data"]["read_only"])
+                    for metric in schemas()[module]:
+                        expected = (
+                            baseline["data"][module][metric.name]
+                            / metric.scale
+                        )
+                        self.assertAlmostEqual(
+                            result["data"][metric.name], expected, places=8
+                        )
+                        self.assertEqual(
+                            result["data"]["units"][metric.name], metric.unit
+                        )
+
+    def test_02_all_thermal_golden_vectors(self) -> None:
+        vectors = read_json(SOURCE / "golden_vectors.json")
+        for vector in vectors:
+            for group in ("busbar", "upper", "lower", "cable"):
+                result = self.probe.query(
+                    "get_thermal",
+                    scene=vector["scene_id"],
+                    language=vector["language"],
+                    tick=vector["snapshot_id"],
+                    point=group,
+                )
+                self.assertEqual(result["status"], "ok", result)
+                self.assertEqual(result["as_of"], vector["as_of"])
+                for point in result["data"]["points"]:
+                    point_id = point["point_id"]
+                    for field in schemas()["thermal"]:
+                        prefix = point_id + "."
+                        if field.name.startswith(prefix):
+                            self.assertAlmostEqual(
+                                point[field.name[len(prefix) :]],
+                                vector["data"]["thermal"][field.name]
+                                / field.scale,
+                            )
+        result = self.probe.query("get_thermal", point="highest")
+        self.assertEqual(result["data"]["points"][0]["point_id"], "T08")
+        self.assertEqual(
+            len(
+                self.probe.query("get_thermal", point="all")["data"]["points"]
+            ),
+            12,
+        )
+
+    def test_03_half_year_stats_and_peaks_match_raw_python(self) -> None:
+        rows = []
+        for path in sorted(
+            (SOURCE / "scenarios/thermal/history").glob("thermal-*.bin")
+        ):
+            rows.extend(read_bin(path, schemas()["thermal"])[2])
+        for point in ("T07", "T08", "T09"):
+            result = self.probe.query(
+                "get_history", module="thermal", point=point, period="6m"
+            )
+            self.assertEqual(result["status"], "ok", result)
+            series = result["data"]["series"][0]
+            index = (int(point[1:]) - 1) * 10
+            values = [row[index] / 10 for row in rows]
+            self.assertEqual(series["valid_count"], CONFIG.count)
+            self.assertEqual(series["min"], min(values))
+            self.assertEqual(series["max"], max(values))
+            self.assertAlmostEqual(
+                series["mean"], sum(values) / len(values), places=8
+            )
+            self.assertIn([series["max_at"], series["max"]], series["trend"])
+            self.assertLessEqual(len(series["trend"]), 32)
+        three = self.probe.query(
+            "get_history", module="thermal", point="lower"
+        )
+        self.assertEqual(len(three["data"]["series"]), 3)
+
+    def test_04_periods_custom_windows_and_other_modules(self) -> None:
+        for period, count in (
+            ("24h", 96),
+            ("7d", 672),
+            ("30d", 2880),
+            ("3m", 91 * 96),
+            ("6m", CONFIG.count),
+        ):
+            result = self.probe.query("get_history", period=period)
+            self.assertEqual(result["status"], "ok", result)
+            self.assertEqual(result["data"]["series"][0]["valid_count"], count)
+            self.assertEqual(result["data"]["source_sampling_seconds"], 900)
+        result = self.probe.query(
+            "get_history",
+            from_epoch=str(CONFIG.start + 10 * 86400),
+            to_epoch=str(CONFIG.start + 20 * 86400),
+        )
+        self.assertEqual(result["data"]["series"][0]["valid_count"], 960)
+        for module, metric, points in (
+            ("environment", "humidity_pct", ""),
+            ("pd", "amplitude_pc", "ABC"),
+            ("electrical", "active_kw", ""),
+            ("breaker_life", "remaining_pct", ""),
+        ):
+            result = self.probe.query(
+                "get_history", module=module, metric=metric, point=points
+            )
+            self.assertEqual(result["status"], "ok", result)
+            count = 183 if module == "breaker_life" else CONFIG.count
+            self.assertEqual(result["data"]["series"][0]["valid_count"], count)
+
+    def test_05_events_pagination_specific_mechanical_and_protection(
+        self,
+    ) -> None:
+        seen = []
+        cursor = 0
+        while cursor is not None:
+            result = self.probe.query(
+                "get_breaker", scene="breaker", section="events", cursor=cursor
+            )
+            self.assertEqual(result["status"], "ok", result)
+            seen.extend(result["data"]["events"])
+            cursor = result["data"]["next_cursor"]
+        self.assertEqual(len(seen), 24)
+        self.assertEqual(len({event["id"] for event in seen}), 24)
+        for action in (seen[0], seen[-1]):
+            result = self.probe.query(
+                "get_breaker",
+                scene="breaker",
+                section="mechanical",
+                event_id=action["id"],
+            )
+            self.assertEqual(result["data"]["event_id"], action["id"])
+            self.assertEqual(
+                result["data"]["closing_time_ms"],
+                action["data"]["mechanical"]["closing_time_ms"],
+            )
+        result = self.probe.query(
+            "get_protection", scene="combined", section="events"
+        )
+        self.assertEqual(len(result["data"]["events"]), 1)
+        self.assertEqual(
+            result["data"]["events"][0]["data"]["fault_current_a"], 6000
+        )
+
+    def test_06_alarm_units_translations_and_scene_isolation(self) -> None:
+        for language in ("zh-CN", "en"):
+            result = self.probe.query(
+                "get_alarms",
+                scene="thermal",
+                language=language,
+                status="active",
+            )
+            event = result["data"]["events"][0]["data"]
+            self.assertEqual(event["unit"], "°C")
+            self.assertEqual(event["scale"], 1)
+            self.assertGreater(event["value"], event["threshold"])
+            self.assertTrue(event["possible_cause"])
+            self.assertTrue(event["recommendation"])
+        normal = self.probe.query(
+            "get_alarms", scene="normal", status="active"
+        )
+        self.assertEqual(normal["data"]["events"], [])
+        self.assertEqual(
+            len(
+                self.probe.query(
+                    "get_alarms", scene="combined", status="active", limit=5
+                )["data"]["events"]
+            ),
+            4,
+        )
+
+    def test_06_alarm_pagination_is_active_first_and_time_ordered(self) -> None:
+        events = []
+        cursor = 0
+        while cursor is not None:
+            result = self.probe.query(
+                "get_alarms", scene="combined", status="all", limit=5,
+                cursor=cursor,
+            )
+            self.assertEqual(result["status"], "ok", result)
+            events.extend(result["data"]["events"])
+            cursor = result["data"]["next_cursor"]
+        self.assertEqual(len(events), 10)
+        self.assertEqual(len({event["id"] for event in events}), 10)
+        order = [
+            (event["data"]["status"] != "active", -event["timestamp"])
+            for event in events
+        ]
+        self.assertEqual(order, sorted(order))
+
+    def test_07_reports_match_fixed_summary_statistics(self) -> None:
+        selected = {
+            "thermal": "T08.temperature_c",
+            "environment": "humidity_pct",
+            "pd": "B.amplitude_pc",
+            "electrical": "active_kw",
+            "breaker_life": "remaining_pct",
+        }
+        for scene in CONFIG.scene_ids:
+            reports = read_json(
+                SOURCE / "scenarios" / scene / "reports/report_summary.json"
+            )
+            for original in (reports[0], reports[6], *reports[7:]):
+                period = original["id"][len(scene) + 1 :]
+                result = self.probe.query(
+                    "get_report", scene=scene, period=period
+                )
+                self.assertEqual(result["status"], "ok", result)
+                data = result["data"]
+                self.assertEqual(
+                    (data["start"], data["end"]),
+                    (original["start"], original["end"]),
+                )
+                self.assertEqual(
+                    data["health_statistics"], original["health_statistics"]
+                )
+                self.assertEqual(
+                    data["mechanical_statistics"],
+                    original["mechanical_statistics"],
+                )
+                self.assertEqual(
+                    data["event_counts"],
+                    {
+                        kind: len(ids)
+                        for kind, ids in original["event_ids"].items()
+                    },
+                )
+                for module, metric in selected.items():
+                    values = [
+                        bucket["metrics"][metric]
+                        for bucket in original["statistics"][module]
+                    ]
+                    count, total = (
+                        sum(v["count"] for v in values),
+                        sum(v["sum"] for v in values),
+                    )
+                    scale = next(
+                        field.scale
+                        for field in schemas()[module]
+                        if field.name == metric
+                    )
+                    summary = data["module_summaries"][module]
+                    self.assertEqual(summary["valid_count"], count)
+                    self.assertAlmostEqual(
+                        summary["mean"], total / count / scale, places=8
+                    )
+                    self.assertEqual(
+                        summary["max"], max(v["max"] for v in values) / scale
+                    )
+
+    def test_08_media_and_asset_only_return_summaries(self) -> None:
+        for tool, section in (
+            ("get_breaker", "waveform_summary"),
+            ("get_pd", "prpd_summary"),
+        ):
+            result = self.probe.query(tool, scene="combined", section=section)
+            self.assertEqual(result["status"], "ok", result)
+            self.assertTrue(result["data"])
+            self.assertNotIn('"samples"', json.dumps(result))
+        for section in ("nameplate", "solution"):
+            result = self.probe.query("get_asset", section=section)
+            self.assertEqual(result["status"], "ok", result)
+
+    def test_09_invalid_inputs(self) -> None:
+        cases = [
+            ("get_thermal", {"point": "../T08"}),
+            ("get_thermal", {"point": "T13"}),
+            ("get_overview", {"scene": "evil"}),
+            ("get_overview", {"tick": 2880}),
+            ("get_overview", {"language": "fr"}),
+            ("get_history", {"metric": "evil"}),
+            ("get_history", {"point": "all"}),
+            ("get_history", {"period": "8m"}),
+            (
+                "get_history",
+                {
+                    "from_epoch": str(CONFIG.start - 900),
+                    "to_epoch": str(CONFIG.end),
+                },
+            ),
+            ("get_history", {"max_points": 10000}),
+            ("get_pd", {"point": "Z"}),
+            ("get_breaker", {"section": "control"}),
+            ("get_protection", {"section": "trip"}),
+            ("get_breaker", {"section": "events", "event_id": "unknown"}),
+            ("get_alarms", {"status": "evil"}),
+            ("get_alarms", {"limit": 100}),
+            ("get_report", {"period": "2020-01"}),
+            ("trip_breaker", {}),
+        ]
+        for tool, arguments in cases:
+            with self.subTest(tool=tool, arguments=arguments):
+                result = self.probe.query(tool, **arguments)
+                self.assertEqual(result["status"], "error", result)
+                self.assertTrue(result["error"])
+
+    def test_10_corrupt_file_after_boot_is_detected_and_falls_back(
+        self,
+    ) -> None:
+        relative = "scenarios/thermal/history/thermal-2026-11.bin"
+        payload = bytearray((SOURCE / relative).read_bytes())
+        payload[-1] ^= 1
+        with self.change(relative, bytes(payload)):
+            result = self.probe.query("get_history", period="24h")
+            self.assertEqual(result["status"], "error")
+            fallback = self.probe.query("get_overview", scene="thermal")
+            self.assertEqual(fallback["status"], "fallback")
+            self.assertEqual(fallback["scene_id"], "normal")
+            self.assertFalse(fallback["history_available"])
+            self.assertEqual(
+                self.probe.query("get_history")["error"],
+                "FULL_DATA_UNAVAILABLE",
+            )
+
+    def test_11_bin_header_and_value_contract_reject_rehashed_bad_data(
+        self,
+    ) -> None:
+        relative = "scenarios/thermal/history/thermal-2026-11.bin"
+        original = (SOURCE / relative).read_bytes()
+        bad = bytearray(original)
+        bad[:8] = b"BADMAGIC"
+        with self.change(relative, bytes(bad), rehash=True):
+            self.assertTrue(self.probe.query("__reload")["ready"])
+            self.assertEqual(
+                self.probe.query("get_history", period="24h")["error"],
+                "INVALID_BIN_HEADER",
+            )
+        bad = bytearray(original)
+        count = HEADER.unpack(original[: HEADER.size])[-1]
+        offset = HEADER.size + (count - 1) * 480 + 70 * 4
+        bad[offset : offset + 4] = struct.pack("<i", 2001)
+        with self.change(relative, bytes(bad), rehash=True):
+            self.assertTrue(self.probe.query("__reload")["ready"])
+            self.assertEqual(
+                self.probe.query("get_history", period="24h")["error"],
+                "INVALID_HISTORY_VALUE",
+            )
+
+    def test_12_missing_vs_zero_and_snapshot_missing_preservation(
+        self,
+    ) -> None:
+        relative = "scenarios/thermal/baseline.json"
+        value = read_json(SOURCE / relative)
+        value["data"]["thermal"]["T08.temperature_c"] = MISSING
+        value["data"]["thermal"]["T08.rise_k"] = MISSING
+        value["data"]["thermal"]["T08.deviation_k"] = MISSING
+        value["data"]["thermal"]["T08.online"] = 0
+        value["data"]["thermal"]["T07.temperature_c"] = 0
+        value["data"]["thermal"]["T07.rise_k"] = -value["data"]["thermal"][
+            "T07.ambient_c"
+        ]
+        value["data"]["thermal"]["T07.deviation_k"] = -value["data"][
+            "thermal"
+        ]["T07.expected_c"]
+        with self.change(relative, json_bytes(value), rehash=True):
+            self.assertTrue(self.probe.query("__reload")["ready"])
+            points = self.probe.query("get_thermal", point="lower", tick=42)[
+                "data"
+            ]["points"]
+            self.assertIsNone(points[1]["temperature_c"])
+            self.assertEqual(points[1]["online"], 0)
+            self.assertIsNotNone(points[0]["temperature_c"])
+        for point in range(1, 13):
+            for field in ("temperature_c", "rise_k", "deviation_k"):
+                value["data"]["thermal"][f"T{point:02d}.{field}"] = MISSING
+            value["data"]["thermal"][f"T{point:02d}.online"] = 0
+        with self.change(relative, json_bytes(value), rehash=True):
+            self.assertTrue(self.probe.query("__reload")["ready"])
+            self.assertEqual(
+                self.probe.query("get_thermal", point="highest")["error"],
+                "NO_VALID_POINTS",
+            )
+
+    def test_13_bad_current_manifest_schema_and_missing_package(self) -> None:
+        current = self.card / "CURRENT"
+        content = current.read_bytes()
+        try:
+            for invalid in ("../escape", "", "unknown-version"):
+                current.write_text(invalid, encoding="ascii")
+                self.assertFalse(self.probe.query("__reload")["ready"])
+                self.assertEqual(
+                    self.probe.query("get_thermal", point="T08")["status"],
+                    "fallback",
+                )
+        finally:
+            current.write_bytes(content)
+            self.assertTrue(self.probe.query("__reload")["ready"])
+        manifest = read_json(self.version / "manifest.json")
+        manifest["schema_version"] = 99
+        with self.change("manifest.json", json_bytes(manifest)):
+            self.assertFalse(self.probe.query("__reload")["ready"])
+        schema = read_json(self.version / "config/schema.json")
+        schema["modules"]["thermal"][0]["scale"] = 100
+        with self.change(
+            "config/schema.json", json_bytes(schema), rehash=True
+        ):
+            result = self.probe.query("__reload")
+            self.assertFalse(result["ready"])
+            self.assertEqual(result["error"], "UNSUPPORTED_SCHEMA")
+
+    def test_14_cancelled_query_does_not_invalidate_good_package(self) -> None:
+        result = self.probe.query("__cancel")
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["error"], "QUERY_CANCELLED_OR_TIMEOUT")
+        resumed = self.probe.query("__resume")
+        self.assertEqual(resumed["status"], "ok", resumed)
+
+    def test_15_reply_language_manual_display_and_ambiguous_words(
+        self,
+    ) -> None:
+        self.assertEqual(
+            self.probe.query("__language", language="en")["reply"], "en"
+        )
+        self.assertEqual(
+            self.probe.query("__language", reply="T08 PIX HVX")["reply"], "en"
+        )
+        self.assertEqual(
+            self.probe.query(
+                "__language", reply="请查看当前断路器的温度和运行状态。"
+            )["reply"],
+            "zh-CN",
+        )
+        result = self.probe.query(
+            "__language",
+            reply="Your equipment is operating normally today.",
+            display="zh-CN",
+        )
+        self.assertEqual(result, {"reply": "en", "display": "zh-CN"})
+        self.assertEqual(
+            self.probe.query("__language", display="auto")["display"], "en"
+        )
+        mixed = self.probe.query(
+            "__language",
+            reply="The equipment called 蓝色海豚 is operating normally today.",
+        )
+        self.assertEqual(mixed["reply"], "en")
+
+    def test_15a_chinese_speech_keeps_display_chinese_when_tool_requests_english(
+        self,
+    ) -> None:
+        result = self.probe.query(
+            "__language", language="en", user="现在最高温度是多少？"
+        )
+        self.assertEqual(result, {"reply": "en", "display": "zh-CN"})
+        self.assertEqual(
+            self.probe.query(
+                "__language", reply="Your equipment is operating normally today."
+            )["display"],
+            "zh-CN",
+        )
+        self.assertEqual(
+            self.probe.query("__language", display="en")["display"], "en"
+        )
+        self.assertEqual(
+            self.probe.query("__language", display="auto")["display"], "zh-CN"
+        )
+
+    def test_16_firmware_history_check_allows_decoder_constant(self) -> None:
+        self.assertFalse(
+            contains_history_header(b"reader PIXBIN1\0 schema decoder")
+        )
+        history = next(
+            (SOURCE / "scenarios/normal/history").glob("thermal-*.bin")
+        )
+        self.assertTrue(
+            contains_history_header(b"firmware" + history.read_bytes()[:64])
+        )
+
+    def test_17_compatible_new_window_version_seed_and_rollback(self) -> None:
+        config2 = DemoConfig.model_validate(
+            CONFIG.model_dump(mode="json")
+            | {
+                "dataset_version": "pix-demo-phase2-host-v2",
+                "seed": CONFIG.seed + 1,
+                "history_start": "2026-09-01T00:00:00+08:00",
+                "history_end": "2027-03-01T00:00:00+08:00",
+            }
+        )
+        tf, _ = generate(config2, Path(self.temporary.name) / "update")
+        install(tf, self.card)
+        selector = self.card / "CURRENT"
+        original = selector.read_bytes()
+        try:
+            selector.write_text(
+                config2.dataset_version + "\n", encoding="ascii"
+            )
+            self.assertTrue(self.probe.query("__reload")["ready"])
+            baseline = read_json(tf / "scenarios/thermal/baseline.json")
+            expected = snapshot(baseline, config2, 42, "en")
+            result = self.probe.query(
+                "get_thermal", language="en", point="T08", tick=42
+            )
+            self.assertEqual(
+                result["dataset_version"], config2.dataset_version
+            )
+            self.assertEqual(result["as_of"], expected["as_of"])
+            self.assertEqual(
+                result["data"]["points"][0]["temperature_c"],
+                expected["data"]["thermal"]["T08.temperature_c"] / 10,
+            )
+            history = self.probe.query("get_history", period="3m")
+            self.assertEqual(
+                history["data"]["series"][0]["valid_count"], 90 * 96
+            )
+        finally:
+            selector.write_bytes(original)
+            self.assertTrue(self.probe.query("__reload")["ready"])
+        self.assertEqual(
+            self.probe.query("get_overview")["dataset_version"],
+            CONFIG.dataset_version,
+        )
+
+    def test_19_thermal_deviation_is_not_threshold_excess(self) -> None:
+        for language in ("zh-CN", "en"):
+            result = self.probe.query(
+                "get_thermal", point="T08", tick=0, language=language
+            )
+            point = result["data"]["points"][0]
+            self.assertEqual(point["deviation_k"], 24.7)
+            self.assertAlmostEqual(point["threshold_excess_k"], 12.7)
+            self.assertEqual(
+                result["data"]["units"]["threshold_excess_k"], "K"
+            )
+
+    def test_20_same_group_followup_preserves_history_unless_current_explicit(
+        self,
+    ) -> None:
+        self.probe.query(
+            "__context_remember",
+            module="thermal",
+            point="T08",
+            metric="temperature_c",
+            period="6m",
+        )
+        result = self.probe.query("__resolve_thermal", point="same_group")
+        self.assertEqual(result["resolved_tool"], "get_history")
+        self.assertEqual(result["resolved_period"], "6m")
+        self.assertEqual(result["resolved_points"], "lower")
+        self.assertEqual(len(result["data"]["series"]), 3)
+        current = self.probe.query(
+            "__resolve_thermal", point="same_group", section="current"
+        )
+        self.assertEqual(current["resolved_tool"], "get_thermal")
+        self.assertIn("points", current["data"])
+        self.probe.query("__context_reset")
+
+    def test_21_history_decodes_the_verified_stream_once(self) -> None:
+        result = self.probe.query("get_history", point="lower", period="6m")
+        self.assertEqual(result["status"], "ok", result)
+        io = self.probe.query("__io")
+        files = list(
+            (SOURCE / "scenarios/thermal/history").glob("thermal-*.bin")
+        )
+        self.assertEqual(
+            io["streamed_bytes"], sum(path.stat().st_size for path in files)
+        )
+        self.assertLessEqual(io["streamed_reads"], 522)
+
+    def test_18_custom_window_and_point_survive_language_change_then_reset(
+        self,
+    ) -> None:
+        start, end = str(CONFIG.start + 86400), str(CONFIG.start + 7 * 86400)
+        self.probe.query(
+            "__context_remember",
+            module="thermal",
+            point="T08",
+            metric="temperature_c",
+            from_epoch=start,
+            to_epoch=end,
+        )
+        self.probe.query("__language", language="en")
+        inherited = self.probe.query("__context_inherit")
+        self.assertEqual(
+            (
+                inherited["points"],
+                inherited["from_epoch"],
+                inherited["to_epoch"],
+            ),
+            ("T08", start, end),
+        )
+        explicit = self.probe.query("__context_inherit", period="30d")
+        self.assertEqual(
+            (explicit["period"], explicit["from_epoch"], explicit["to_epoch"]),
+            ("30d", "", ""),
+        )
+        reset = self.probe.query("__context_reset")
+        self.assertEqual(
+            (reset["period"], reset["from_epoch"], reset["to_epoch"]),
+            ("6m", "", ""),
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

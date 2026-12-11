@@ -7,13 +7,36 @@
 #include "i2c_device.h"
 #include "led/single_led.h"
 #include "esp_video.h"
+#include "pix_phase0.h"
 
 #include <esp_log.h>
 #include <esp_lcd_panel_vendor.h>
 #include <driver/i2c_master.h>
+#include <driver/sdspi_host.h>
 #include <driver/spi_common.h>
+#include <esp_vfs_fat.h>
 
 #define TAG "atk_dnesp32s3"
+
+// Keep the common Button wrapper's single multiple-click callback unchanged.
+class PixBootButton : public Button {
+public:
+    using Button::Button;
+    void OnDemoClick(std::function<void()> callback, uint8_t clicks) {
+        if (!button_handle_ || clicks < 4 || clicks > 5)
+            return;
+        auto& handler = demo_clicks_[clicks - 4];
+        handler = std::move(callback);
+        button_event_args_t args = {.multiple_clicks = {.clicks = clicks}};
+        ESP_ERROR_CHECK(iot_button_register_cb(
+            button_handle_, BUTTON_MULTIPLE_CLICK, &args,
+            [](void*, void* context) { (*static_cast<std::function<void()>*>(context))(); },
+            &handler));
+    }
+
+private:
+    std::array<std::function<void()>, 2> demo_clicks_;
+};
 
 class XL9555 : public I2cDevice {
 public:
@@ -41,13 +64,14 @@ public:
             WriteReg(0x03, data);
         }
     }
+
 };
 
 class atk_dnesp32s3 : public WifiBoard {
 private:
     i2c_master_bus_handle_t i2c_bus_;
-    Button boot_button_;
-    LcdDisplay* display_;
+    PixBootButton boot_button_;
+    PixPhase0Display* display_;
     XL9555* xl9555_;
     EspVideo* camera_;
 
@@ -75,12 +99,38 @@ private:
     void InitializeSpi() {
         spi_bus_config_t buscfg = {};
         buscfg.mosi_io_num = LCD_MOSI_PIN;
-        buscfg.miso_io_num = GPIO_NUM_NC;
+        buscfg.miso_io_num = LCD_MISO_PIN;  // Shared SPI data from the TF card.
         buscfg.sclk_io_num = LCD_SCLK_PIN;
         buscfg.quadwp_io_num = GPIO_NUM_NC;
         buscfg.quadhd_io_num = GPIO_NUM_NC;
         buscfg.max_transfer_sz = DISPLAY_WIDTH * DISPLAY_HEIGHT * sizeof(uint16_t);
         ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &buscfg, SPI_DMA_CH_AUTO));
+    }
+
+    void MountTfCard() {
+        // ALIENTEK 26_sd: the LCD and card share SPI2. Keep the LCD
+        // deselected until the card has had a chance to enter SPI mode.
+        for (auto pin : {LCD_CS_PIN, TF_CS_PIN}) {
+            ESP_ERROR_CHECK(gpio_set_level(pin, 1));
+            ESP_ERROR_CHECK(gpio_set_direction(pin, GPIO_MODE_OUTPUT));
+        }
+        sdmmc_host_t host = SDSPI_HOST_DEFAULT();
+        host.slot = SPI2_HOST;
+        sdspi_device_config_t device = SDSPI_DEVICE_CONFIG_DEFAULT();
+        device.host_id = SPI2_HOST;
+        device.gpio_cs = TF_CS_PIN;
+        esp_vfs_fat_mount_config_t mount = {};
+        mount.format_if_mount_failed = false;
+        mount.max_files = 1;
+        sdmmc_card_t* card = nullptr;
+        esp_err_t result = esp_vfs_fat_sdspi_mount(kPixTfMountPath, &host, &device, &mount, &card);
+        if (result != ESP_OK) {
+            gpio_set_level(TF_CS_PIN, 1);
+            gpio_set_direction(TF_CS_PIN, GPIO_MODE_OUTPUT);
+            ESP_LOGW("PixPhase0", "TF mount failed: %s", esp_err_to_name(result));
+            return;
+        }
+        ESP_LOGI("PixPhase0", "TF mounted at %s", kPixTfMountPath);
     }
 
     void InitializeButtons() {
@@ -92,6 +142,23 @@ private:
             }
             app.ToggleChatState();
         });
+        boot_button_.OnDoubleClick(
+            [this]() { Application::GetInstance().Schedule([this]() { display_->Navigate(1); }); });
+        boot_button_.OnMultipleClick(
+            [this]() { Application::GetInstance().Schedule([this]() { display_->Navigate(-1); }); },
+            3);
+        boot_button_.OnLongPress(
+            [this]() { Application::GetInstance().Schedule([this]() { display_->Home(); }); });
+        boot_button_.OnDemoClick(
+            [this]() {
+                Application::GetInstance().Schedule([this]() { display_->DemoControl(false); });
+            },
+            4);
+        boot_button_.OnDemoClick(
+            [this]() {
+                Application::GetInstance().Schedule([this]() { display_->DemoControl(true); });
+            },
+            5);
     }
 
     void InitializeSt7789Display() {
@@ -126,7 +193,7 @@ private:
         esp_lcd_panel_invert_color(panel, DISPLAY_BACKLIGHT_OUTPUT_INVERT);
         esp_lcd_panel_swap_xy(panel, DISPLAY_SWAP_XY); 
         esp_lcd_panel_mirror(panel, DISPLAY_MIRROR_X, DISPLAY_MIRROR_Y);
-        display_ = new SpiLcdDisplay(panel_io, panel,
+        display_ = new PixPhase0Display(panel_io, panel,
                                     DISPLAY_WIDTH, DISPLAY_HEIGHT, DISPLAY_OFFSET_X, DISPLAY_OFFSET_Y, DISPLAY_MIRROR_X, DISPLAY_MIRROR_Y, DISPLAY_SWAP_XY);
     }
 
@@ -186,6 +253,7 @@ public:
     atk_dnesp32s3() : boot_button_(BOOT_BUTTON_GPIO) {
         InitializeI2c();
         InitializeSpi();
+        MountTfCard();
         InitializeSt7789Display();
         InitializeButtons();
         InitializeCamera();

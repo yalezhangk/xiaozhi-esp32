@@ -1,174 +1,226 @@
-# An MCP-based Chatbot
+# Schneider SE 中压 PIX 柜型 AI 智能语音助手
 
-(English | [中文](README_zh.md) | [日本語](README_ja.md))
+本仓库基于 [XiaoZhi ESP32](https://github.com/78/xiaozhi-esp32) 开源语音助手固件，当前分支的未提交改动主要用于 Schneider Electric（SE）中压 PIX 柜型的 AI 智能语音助手演示。
 
-## Introduction
+设备以 ESP32-S3 为主控，将语音交互、柜内运行数据、MCP 工具和 320×240 LCD 界面连接成一条完整链路：用户通过语音询问柜体状态，云端 AI 负责理解问题并选择设备侧 MCP 工具，设备从 TF 卡数据包或 Flash 备用数据中读取结果，同时在 LCD 和语音回复中呈现。
 
-👉 [Human: Give AI a camera vs AI: Instantly finds out the owner hasn't washed hair for three days【bilibili】](https://www.bilibili.com/video/BV1bpjgzKEhd/)
+> 当前代码和文档仍处于开发、联调和验收阶段。PIX 数据包中的历史数据和场景数据用于演示与软件测试，不应直接视为客户现场的真实测量数据。烧录成功或主机测试通过，也不等同于整机、音频、LCD、TF 卡和云端语音链路已经完成现场验收。
 
-👉 [Handcraft your AI girlfriend, beginner's guide【bilibili】](https://www.bilibili.com/video/BV1XnmFYLEJN/)
+## 项目能力概览
 
-As a voice interaction entry, the XiaoZhi AI chatbot leverages the AI capabilities of large models like Qwen / DeepSeek, and achieves multi-terminal control via the MCP protocol.
+- 基于 XiaoZhi 的唤醒词、录音、ASR、LLM、TTS 和 WebSocket/MQTT 通信链路。
+- 面向 PIX 中压柜型的设备侧 MCP 工具，包括：
+  - 运行总览、电子铭牌和配置
+  - 测温、环境温湿度及风险
+  - 断路器状态、机械事件和电寿命
+  - 局部放电（PD）及保护/电气信息
+  - 历史趋势、告警和二维码/数字档案入口
+- 从 TF 卡读取版本化 PIX 数据包，校验 `CURRENT`、`manifest.json` 和数据版本；TF 数据不可用时使用固件内置的有限 Flash 备用数据。
+- 通过 LCD 显示首页、测温、环境、断路器、寿命、保护、局放、告警和电子档案等页面，并支持中英文界面模型。
+- 通过 MCP 查询结果驱动 LCD 页面切换；语音查询和 LCD 展示使用同一份查询结果，避免语音与屏幕数据不一致。
+- 保留 XiaoZhi 的通用联网、唤醒词、音频播放、OTA 和设备状态管理能力。
 
-<img src="docs/mcp-based-graph.jpg" alt="Control everything via MCP" width="320">
+## 当前目标硬件
 
-## Recent Updates
+当前 PIX 柜型实现位于 `main/boards/alientek/atk-dnesp32s3/`，目标板配置为：
 
-- The project now requires ESP-IDF v6.0.1 or later. [ESP-IDF `release/v6.1`](https://github.com/espressif/esp-idf/tree/release/v6.1) is the recommended SDK branch. ESP-IDF 5.x is no longer supported. The current matrix contains 171 variants; ESP32-S31 builds require IDF 6.1 or later.
-- MQTT and BluFi cryptographic code has migrated to PSA Crypto. IDF 6 component splits and third-party dependency compatibility have also been addressed.
-- Audio pipeline concurrency, MQTT/UDP packet validation, and release-matrix selection have been hardened.
-- ESP32-P4 Rev1 and Rev3 are both supported on IDF 6 with ESP-SR 2.4.7.
+- 板型：`alientek/atk-dnesp32s3`
+- 芯片：ESP32-S3
+- 显示：ST7789，320×240
+- 音频编解码器：ES8388
+- 存储：通过 SPI 连接 TF 卡，挂载点为 `/sdcard`
+- 摄像头：OV2640 DVP（由当前板型配置启用）
+- 调试串口：以下示例使用 `COM11`，实际端口以 Windows 设备管理器或系统枚举结果为准
 
-### Features Implemented
+PIX 板端源码主要包括：
 
-- Wi-Fi, wired Ethernet, USB RNDIS, and ML307/EC801E or NT26 Cat.1 4G networking; supported boards can switch between Wi-Fi and 4G
-- Offline voice wake-up with [ESP-SR](https://github.com/espressif/esp-sr), including customizable wake words
-- Two communication transports: [WebSocket](docs/websocket.md) and [MQTT + UDP](docs/mqtt-udp.md)
-- Opus audio streaming with conventional streaming ASR + LLM + TTS pipelines and Realtime end-to-end voice models; AEC-capable hardware supports realtime full-duplex interaction
-- Speaker recognition, identifies the current speaker [3D Speaker](https://github.com/modelscope/3D-Speaker)
-- OLED / LCD displays with emoji and rich expression support, plus camera vision input on supported boards
-- Battery display and power management
-- 39 interface languages, with localized voice prompts where available and English fallback
-- ESP32, ESP32-C3, ESP32-C5, ESP32-C6, ESP32-S3, and ESP32-P4 chip platforms
-- Wi-Fi provisioning through hotspot or BluFi
-- Device-side MCP for device control (Speaker, LED, Servo, GPIO, etc.)
-- Cloud-side MCP to extend large model capabilities (smart home control, PC desktop operation, knowledge search, email, etc.)
-- Customizable wake words, fonts, emojis, and chat backgrounds with online web-based editing ([Custom Assets Generator](https://github.com/78/xiaozhi-assets-generator))
+```text
+main/boards/alientek/atk-dnesp32s3/
+├── pix_data.*             # PIX 数据查询与 Flash 备用数据
+├── pix_storage.*          # TF 卡、CURRENT、manifest 和版本校验
+├── pix_mcp.*              # PIX 设备侧 MCP 工具及查询调度
+├── pix_ui.*               # LCD 页面绘制
+├── pix_ui_model.*         # 页面、语言和查询结果模型
+├── pix_language.*         # 中英文显示文本
+├── pix_phase0.*           # 板型初始化、TF 挂载、LCD 与 PIX UI 生命周期
+└── pix_generated/         # 由工具生成的 schema/备用数据头文件
+```
 
-## Hardware
+## 开发环境
 
-### Breadboard DIY Practice
+- ESP-IDF 最低版本：`v6.0.1`
+- 推荐使用 ESP-IDF `release/v6.1` 分支
+- 不支持 ESP-IDF 5.x
+- Windows、Linux 均可开发；Windows 下请特别确认 USB 串口驱动、Python 虚拟环境和 ESP-IDF 环境变量。
 
-See the Feishu document tutorial:
+先确认 ESP-IDF 已按官方方式导出到当前终端，并检查版本：
 
-👉 ["XiaoZhi AI Chatbot Encyclopedia"](https://ccnphfhqs21z.feishu.cn/wiki/F5krwD16viZoF0kKkvDcrZNYnhb?from=from_copylink)
+```powershell
+idf.py --version
+```
 
-Breadboard demo:
+项目中的 Python 工具统一使用项目虚拟环境，不使用系统 Python。若虚拟环境不存在：
 
-![Breadboard Demo](docs/v1/wiring2.jpg)
+```powershell
+py -3 -m venv .venv
+& .\.venv\Scripts\python.exe -m pip install -r tools\pix_demo\requirements.txt
+```
 
-### Supports 138 Board Directories and 171 Release Variants (Partial List)
+## 编译 PIX 固件
 
-- <a href="https://oshwhub.com/li-chuang-kai-fa-ban/li-chuang-shi-zhan-pai-esp32-s3-kai-fa-ban" target="_blank" title="LiChuang ESP32-S3 Development Board">LiChuang ESP32-S3 Development Board</a>
-- <a href="https://github.com/espressif/esp-box" target="_blank" title="Espressif ESP32-S3-BOX-3">Espressif ESP32-S3-BOX-3</a>
-- <a href="https://docs.m5stack.com/zh_CN/core/CoreS3" target="_blank" title="M5Stack CoreS3">M5Stack CoreS3</a>
-- <a href="https://docs.m5stack.com/en/atom/Atomic%20Echo%20Base" target="_blank" title="AtomS3R + Echo Base">M5Stack AtomS3R + Echo Base</a>
-- <a href="https://gf.bilibili.com/item/detail/1108782064" target="_blank" title="Magic Button 2.4">Magic Button 2.4</a>
-- <a href="https://www.waveshare.net/shop/ESP32-S3-Touch-AMOLED-1.8.htm" target="_blank" title="Waveshare ESP32-S3-Touch-AMOLED-1.8">Waveshare ESP32-S3-Touch-AMOLED-1.8</a>
-- <a href="https://github.com/Xinyuan-LilyGO/T-Circle-S3" target="_blank" title="LILYGO T-Circle-S3">LILYGO T-Circle-S3</a>
-- <a href="https://oshwhub.com/tenclass01/xmini_c3" target="_blank" title="XiaGe Mini C3">XiaGe Mini C3</a>
-- <a href="https://oshwhub.com/movecall/cuican-ai-pendant-lights-up-y" target="_blank" title="Movecall CuiCan ESP32S3">CuiCan AI Pendant</a>
-- <a href="https://github.com/WMnologo/xingzhi-ai" target="_blank" title="WMnologo-Xingzhi-1.54">WMnologo-Xingzhi-1.54TFT</a>
-- <a href="https://www.seeedstudio.com/SenseCAP-Watcher-W1-A-p-5979.html" target="_blank" title="SenseCAP Watcher">SenseCAP Watcher</a>
-- <a href="https://www.bilibili.com/video/BV1BHJtz6E2S/" target="_blank" title="ESP-HI Low Cost Robot Dog">ESP-HI Low Cost Robot Dog</a>
+推荐使用仓库的统一构建入口。它会根据板型配置选择芯片目标、写入板型配置、准备 `sdkconfig`，然后调用 ESP-IDF 完成构建和合并固件：
 
-<div style="display: flex; justify-content: space-between;">
-  <a href="docs/v1/lichuang-s3.jpg" target="_blank" title="LiChuang ESP32-S3 Development Board">
-    <img src="docs/v1/lichuang-s3.jpg" width="240" />
-  </a>
-  <a href="docs/v1/espbox3.jpg" target="_blank" title="Espressif ESP32-S3-BOX3">
-    <img src="docs/v1/espbox3.jpg" width="240" />
-  </a>
-  <a href="docs/v1/m5cores3.jpg" target="_blank" title="M5Stack CoreS3">
-    <img src="docs/v1/m5cores3.jpg" width="240" />
-  </a>
-  <a href="docs/v1/atoms3r.jpg" target="_blank" title="AtomS3R + Echo Base">
-    <img src="docs/v1/atoms3r.jpg" width="240" />
-  </a>
-  <a href="docs/v1/magiclick.jpg" target="_blank" title="Magic Button 2.4">
-    <img src="docs/v1/magiclick.jpg" width="240" />
-  </a>
-  <a href="docs/v1/waveshare.jpg" target="_blank" title="Waveshare ESP32-S3-Touch-AMOLED-1.8">
-    <img src="docs/v1/waveshare.jpg" width="240" />
-  </a>
-  <a href="docs/v1/lilygo-t-circle-s3.jpg" target="_blank" title="LILYGO T-Circle-S3">
-    <img src="docs/v1/lilygo-t-circle-s3.jpg" width="240" />
-  </a>
-  <a href="docs/v1/xmini-c3.jpg" target="_blank" title="XiaGe Mini C3">
-    <img src="docs/v1/xmini-c3.jpg" width="240" />
-  </a>
-  <a href="docs/v1/movecall-cuican-esp32s3.jpg" target="_blank" title="CuiCan">
-    <img src="docs/v1/movecall-cuican-esp32s3.jpg" width="240" />
-  </a>
-  <a href="docs/v1/wmnologo_xingzhi_1.54.jpg" target="_blank" title="WMnologo-Xingzhi-1.54">
-    <img src="docs/v1/wmnologo_xingzhi_1.54.jpg" width="240" />
-  </a>
-  <a href="docs/v1/sensecap_watcher.jpg" target="_blank" title="SenseCAP Watcher">
-    <img src="docs/v1/sensecap_watcher.jpg" width="240" />
-  </a>
-  <a href="docs/v1/esp-hi.jpg" target="_blank" title="ESP-HI Low Cost Robot Dog">
-    <img src="docs/v1/esp-hi.jpg" width="240" />
-  </a>
-</div>
+```powershell
+& .\.venv\Scripts\python.exe scripts\build.py alientek/atk-dnesp32s3 --name atk-dnesp32s3 --language zh-CN
+```
 
-## Software
+常用选项：
 
-### Firmware Flashing
+```powershell
+# 查看所有板型和变体
+& .\.venv\Scripts\python.exe scripts\build.py --list-boards
 
-For beginners, it is recommended to use the firmware that can be flashed without setting up a development environment.
+# 编译英文固件
+& .\.venv\Scripts\python.exe scripts\build.py alientek/atk-dnesp32s3 --name atk-dnesp32s3 --language en-US
 
-The firmware connects to the official [xiaozhi.me](https://xiaozhi.me) server by default. Personal users can register an account to use the Qwen real-time model for free.
+# 查看构建脚本帮助
+& .\.venv\Scripts\python.exe scripts\build.py --help
+```
 
-👉 [Beginner's Firmware Flashing Guide](https://ccnphfhqs21z.feishu.cn/wiki/Zpz4wXBtdimBrLk25WdcXzxcnNS)
+构建产物通常位于 `build/`，例如 `build/xiaozhi.bin`。构建脚本会修改本地 `sdkconfig` 和构建目录；切换板型、芯片或 ESP-IDF 版本后，应重新构建，不要把旧构建目录当作当前目标板的产物。
 
-### Development Environment
+如果只修改了 PIX C++ 代码，仍建议使用上面的完整入口构建，因为 PIX 源文件、板型选择、字体/资源和分区配置由 `main/CMakeLists.txt` 共同决定。
 
-- Cursor or VSCode
-- Install the ESP-IDF plugin. The minimum SDK is [ESP-IDF v6.0.1](https://github.com/espressif/esp-idf/releases/tag/v6.0.1); [ESP-IDF `release/v6.1`](https://github.com/espressif/esp-idf/tree/release/v6.1) is recommended. ESP-IDF 5.x is not supported.
-- Linux is better than Windows for faster compilation and fewer driver issues
-- This project uses Google C++ code style, please ensure compliance when submitting code
+## 烧录固件
 
-Use the `release/v6.1` branch rather than the `v6.1` release tag: an ESP32-C3 Wi-Fi initialization failure with that tag is reported in [#2344](https://github.com/78/xiaozhi-esp32/issues/2344). After switching SDK revisions, run `git submodule update --init --recursive` in the ESP-IDF directory, source its `export.sh`, and run `idf.py fullclean` in this project before rebuilding.
+1. 将目标板通过 USB 连接电脑，确认实际串口，例如 `COM11`。
+2. 确保已经完成一次成功编译。
+3. 在已经导出 ESP-IDF 环境的终端执行：
 
-### Developer Documentation
+```powershell
+idf.py -p COM11 flash
+```
 
-- [Custom Board Guide](docs/custom-board.md) - Learn how to create custom boards for XiaoZhi AI
-- [MCP Protocol IoT Control Usage](docs/mcp-usage.md) - Learn how to control IoT devices via MCP protocol
-- [MCP Protocol Interaction Flow](docs/mcp-protocol.md) - Device-side MCP protocol implementation
-- [MQTT + UDP Hybrid Communication Protocol Document](docs/mqtt-udp.md)
-- [A detailed WebSocket communication protocol document](docs/websocket.md)
+也可以烧录后直接进入串口监视：
 
-## Large Model Configuration
+```powershell
+idf.py -p COM11 flash monitor
+```
 
-If you already have a XiaoZhi AI chatbot device and have connected to the official server, you can log in to the [xiaozhi.me](https://xiaozhi.me) console for configuration.
+如果端口不是 `COM11`，将命令中的端口替换为实际端口。烧录前确认设备、板型和 `build.name` 一致；不要在未确认目标设备的情况下执行擦除 Flash、格式化 TF 卡或覆盖卡内数据。除非明确需要，不要使用 `erase-flash`。
 
-👉 [Backend Operation Video Tutorial (Old Interface)](https://www.bilibili.com/video/BV1jUCUY2EKM/)
+## 查看和保存串口日志
 
-## Related Open Source Projects
+直接查看实时日志：
 
-For server deployment on personal computers, refer to the following open-source projects:
+```powershell
+idf.py -p COM11 monitor
+```
 
-- [xinnan-tech/xiaozhi-esp32-server](https://github.com/xinnan-tech/xiaozhi-esp32-server) Python server
-- [joey-zhou/xiaozhi-esp32-server-java](https://github.com/joey-zhou/xiaozhi-esp32-server-java) Java server
-- [AnimeAIChat/xiaozhi-server-go](https://github.com/AnimeAIChat/xiaozhi-server-go) Golang server
-- [hackers365/xiaozhi-esp32-server-golang](https://github.com/hackers365/xiaozhi-esp32-server-golang) Golang server
+退出 monitor 通常使用 `Ctrl+]`。如需保留日志，可在 PowerShell 中保存输出：
 
-Other client projects using the XiaoZhi communication protocol:
+```powershell
+New-Item -ItemType Directory -Force .tmp | Out-Null
+idf.py -p COM11 monitor 2>&1 | Tee-Object -FilePath .tmp\pix-COM11.log
+```
 
-- [huangjunsen0406/py-xiaozhi](https://github.com/huangjunsen0406/py-xiaozhi) Python client
-- [TOM88812/xiaozhi-android-client](https://github.com/TOM88812/xiaozhi-android-client) Android client
-- [100askTeam/xiaozhi-linux](http://github.com/100askTeam/xiaozhi-linux) Linux client by 100ask
-- [78/xiaozhi-sf32](https://github.com/78/xiaozhi-sf32) Bluetooth chip firmware by Sichuan
-- [QuecPython/solution-xiaozhiAI](https://github.com/QuecPython/solution-xiaozhiAI) QuecPython firmware by Quectel
+启动和 PIX 联调时重点关注以下日志标签或关键词：
 
-Custom Assets Tools:
+- `PixPhase0`：LCD、TF 卡挂载及 PIX 页面生命周期
+- `PixData`：数据包校验、MCP 查询、耗时、内存和栈余量
+- `PixUI`：当前页面、语言、语音会话和页面定时器
+- `MCP`：设备侧工具注册、参数校验和 JSON-RPC 错误
+- `Application`：联网、激活、语音会话、TTS 和设备状态
+- `TF mounted at /sdcard`：TF 卡挂载成功
+- `Package ready`：版本化数据包校验成功并可使用
+- `fallback`：TF 数据不可用，当前查询使用 Flash 备用数据
+- `request=... tool=... elapsed_ms=...`：PIX 查询工具、耗时和资源统计
 
-- [78/xiaozhi-assets-generator](https://github.com/78/xiaozhi-assets-generator) Custom Assets Generator (Wake words, fonts, emojis, backgrounds)
+## PIX TF 数据包
 
-## About the Project
+PIX 完整历史和场景数据不直接编译进固件，而是以版本化数据包放在 TF 卡：
 
-This is an open-source ESP32 project, released under the MIT license, allowing anyone to use it for free, including for commercial purposes.
+```text
+/sdcard/pix_demo/
+├── CURRENT
+└── versions/
+    └── <dataset_version>/
+        ├── manifest.json
+        ├── config.json
+        └── ...
+```
 
-We hope this project helps everyone understand AI hardware development and apply rapidly evolving large language models to real hardware devices.
+数据生成、校验、复制、切换和回滚说明见：
 
-If you have any ideas or suggestions, please feel free to raise Issues or join our [Discord](https://discord.gg/C759fGMBcZ) or QQ group: 1095994019
+- [PIX 数据契约](docs/pix_demo/DATA_CONTRACT.md)
+- [TF 数据包交付与回滚](docs/pix_demo/TF_PACKAGE_GUIDE.md)
+- [PIX 项目实施说明](docs/pix_demo/PIX_DEMO_IMPLEMENTATION.md)
 
-## Star History
+典型的本地主机数据生成和测试命令如下：
 
-<a href="https://star-history.com/#78/xiaozhi-esp32&Date">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=78/xiaozhi-esp32&type=Date&theme=dark" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=78/xiaozhi-esp32&type=Date" />
-   <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=78/xiaozhi-esp32&type=Date" />
- </picture>
-</a>
+```powershell
+# 生成到新的临时目录，避免覆盖已有包
+& .\.venv\Scripts\python.exe tools\pix_demo\generate_data.py --output .tmp\pix-reproduction
+
+# 运行 PIX 主机测试
+& .\.venv\Scripts\python.exe -m unittest discover -s tests\pix_demo -v
+```
+
+实际 TF 卡操作必须先备份卡内内容，并确认目标盘符；工具不会替代人工确认，也不应把未经验证的盘符直接作为写入目标。生成的 `pix_generated` 头文件属于工具输出，不要手工编辑。
+
+## 板上基本操作
+
+当前板型使用 BOOT 按键进行基础控制：
+
+- 单击：启动阶段进入配网；正常运行时切换语音状态
+- 双击：向后浏览 PIX 页面
+- 三击：向前浏览 PIX 页面
+- 长按：返回首页
+- 四击/五击：进入当前 PIX 演示场景控制逻辑
+
+按键行为由 `main/boards/alientek/atk-dnesp32s3/atk_dnesp32s3.cc` 注册，实际演示前应结合当前固件和硬件版本复测。
+
+## 测试与验证
+
+主机侧 PIX 测试：
+
+```powershell
+& .\.venv\Scripts\python.exe -m unittest discover -s tests\pix_demo -v
+```
+
+涉及数据包时，还应按照 [DATA_CONTRACT.md](docs/pix_demo/DATA_CONTRACT.md) 执行数据完整性、manifest、C++ 向量和固件备用数据检查。
+
+代码格式检查使用仓库的 `.clang-format`，只格式化本次修改的 C/C++ 文件：
+
+```powershell
+clang-format --dry-run -Werror <touched-files>
+```
+
+主机测试或固件构建通过，只能证明对应的软件范围；以下内容仍需连接真实设备验证：TF 卡实际读卡、LCD 页面、扬声器语言、云端模型工具选择、断网恢复、按键行为和长时间运行稳定性。
+
+## 相关文档
+
+- [PIX 产品需求](docs/pix_demo/PIX_DEMO_PRD.md)
+- [PIX 技术架构](docs/pix_demo/PIX_DEMO_ARCHITECTURE.md)
+- [PIX 新 UI 设计](docs/pix_demo/PIX_DEMO_NEW_UI.md)
+- [PIX UI 与当前板型适配](docs/pix_demo/PIX_DEMO_NEW_UI_ADAPTATION.md)
+- [当前验收状态](docs/pix_demo/ACCEPTANCE_STATUS.md)
+- [自定义板型指南](docs/custom-board.md)
+- [MCP 协议](docs/mcp-protocol.md)
+- [WebSocket 协议](docs/websocket.md)
+- [MQTT + UDP 协议](docs/mqtt-udp.md)
+
+## 目录结构
+
+```text
+main/                         # XiaoZhi 核心、音频、协议和设备状态机
+main/boards/                  # 板型实现；PIX 当前位于 alientek/atk-dnesp32s3
+scripts/build.py              # 统一板型构建入口
+tools/pix_demo/               # PIX 数据生成、校验和打包工具
+tests/pix_demo/               # PIX 主机测试和渲染测试
+docs/pix_demo/                # PIX 需求、架构、实施、数据和验收文档
+```
+
+## 许可证
+
+本项目沿用 XiaoZhi ESP32 的 MIT License。PIX 柜型相关代码、数据和文档仍处于内部开发与演示阶段，发布或用于现场项目时请同时核对硬件、数据来源、云端配置和验收结论。

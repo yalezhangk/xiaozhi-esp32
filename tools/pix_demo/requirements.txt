@@ -1,0 +1,2 @@
+# Runtime environment used for schema-1 validation; use the project virtualenv.
+pydantic==2.14.2

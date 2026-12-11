@@ -1,0 +1,16 @@
+#pragma once
+#define LV_CONF_H
+#define LV_COLOR_DEPTH 32
+#define LV_USE_OS LV_OS_NONE
+#define LV_MEM_SIZE (8 * 1024 * 1024)
+#define LV_USE_FLOAT 0
+#define LV_FONT_FMT_TXT_LARGE 1
+#define LV_USE_LOG 0
+#define LV_USE_SYSMON 0
+#define LV_USE_PERF_MONITOR 0
+#define LV_USE_MEM_MONITOR 0
+#define LV_USE_QRCODE 0
+#define LV_USE_CHART 0
+#define LV_USE_THORVG_INTERNAL 0
+#define LV_BUILD_EXAMPLES 0
+#define LV_BUILD_DEMOS 0

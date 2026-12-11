@@ -1,0 +1,102 @@
+// Render the production LVGL widgets using the exact 32-bit CBin font layout.
+#include "cbin_font.h"
+#include "pix_ui.h"
+#include "material_symbols.h"
+
+#include <array>
+#include <cstdint>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <string>
+#include <vector>
+
+LV_FONT_DECLARE(font_noto_sans_basic_20_4);
+LV_FONT_DECLARE(font_material_symbols_20_4);
+
+namespace {
+std::vector<uint8_t> Read(const char* path) {
+    std::ifstream stream(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+}
+void U32(std::ofstream& stream, uint32_t value) {
+    for (int i = 0; i < 4; ++i)
+        stream.put(static_cast<char>(value >> (i * 8)));
+}
+void U16(std::ofstream& stream, uint16_t value) {
+    stream.put(static_cast<char>(value));
+    stream.put(static_cast<char>(value >> 8));
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+    if ((argc != 6 && argc != 7) || sizeof(void*) != 4)
+        return 2;
+    const auto bytes = Read(argv[1]);
+    if (bytes.empty())
+        return 3;
+    const std::string json(bytes.begin(), bytes.end());
+    auto font_data = Read(argv[3]);
+    if (font_data.empty())
+        return 4;
+    lv_init();
+    auto common = cbin_font_create(font_data.data());
+    if (!common)
+        return 5;
+    auto font = font_noto_sans_basic_20_4;
+    font.fallback = common;
+    auto display = lv_display_create(320, 240);
+    lv_display_set_color_format(display, LV_COLOR_FORMAT_ARGB8888);
+    std::vector<uint8_t> pixels(320 * 240 * 4);
+    lv_display_set_buffers(display, pixels.data(), nullptr, pixels.size(),
+                           LV_DISPLAY_RENDER_MODE_FULL);
+    lv_display_set_flush_cb(
+        display, [](lv_display_t* d, const lv_area_t*, uint8_t*) { lv_display_flush_ready(d); });
+    lv_obj_set_style_bg_color(lv_screen_active(), lv_color_hex(0xFFFFFF), 0);
+    auto status = lv_label_create(lv_screen_active());
+    lv_label_set_text(status, "Wi-Fi / Ready");
+    lv_obj_set_style_text_font(status, &lv_font_montserrat_14, 0);
+    pix_demo::UiModel model;
+    model.Accept(json, argv[4]);
+    if (argc == 7) {
+        const auto pending_bytes = Read(argv[6]);
+        if (pending_bytes.empty())
+            return 8;
+        model.Accept(std::string(pending_bytes.begin(), pending_bytes.end()), argv[4]);
+    }
+    pix_demo::Page selected;
+    if (!pix_demo::ParsePage(argv[5], selected))
+        return 6;
+    if (model.page != selected)
+        model.Select(selected);
+    pix_demo::UiView view;
+    view.Create(lv_screen_active());
+    CJsonUniquePtr payload(cJSON_Parse(model.Result().c_str()));
+    view.Show(model, payload.get(), &font);
+    view.UpdateHeader(kDeviceStateIdle, false, MATERIAL_SYMBOLS_WIFI,
+                      &font_material_symbols_20_4, &font);
+    lv_refr_now(display);
+    // The physical panel is opaque RGB565; BMP's unused alpha byte must also be opaque.
+    for (size_t i = 3; i < pixels.size(); i += 4)
+        pixels[i] = 255;
+    std::ofstream image(argv[2], std::ios::binary);
+    image.put('B');
+    image.put('M');
+    U32(image, 54 + pixels.size());
+    U32(image, 0);
+    U32(image, 54);
+    U32(image, 40);
+    U32(image, 320);
+    U32(image, static_cast<uint32_t>(-240));
+    U16(image, 1);
+    U16(image, 32);
+    U32(image, 0);
+    U32(image, pixels.size());
+    U32(image, 2835);
+    U32(image, 2835);
+    U32(image, 0);
+    U32(image, 0);
+    image.write(reinterpret_cast<const char*>(pixels.data()), pixels.size());
+    std::cout << "PASS: production LVGL 320x240 rendered " << argv[2] << std::endl;
+    return image.good() ? 0 : 7;
+}

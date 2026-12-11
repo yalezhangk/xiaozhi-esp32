@@ -6,17 +6,18 @@
 #include "settings.h"
 #include "assets/lang_config.h"
 
-#include <freertos/FreeRTOS.h>
-#include <freertos/task.h>
-#include <esp_network.h>
 #include <esp_log.h>
 #include <esp_mac.h>
+#include <esp_netif.h>
+#include <esp_network.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <utility>
 
 #include <material_symbols.h>
+#include <ssid_manager.h>
 #include <wifi_manager.h>
 #include <wifi_station.h>
-#include <ssid_manager.h>
 #ifdef CONFIG_USE_ESP_BLUFI_WIFI_PROVISIONING
 #include "blufi.h"
 #endif
@@ -25,6 +26,22 @@ static const char *TAG = "WifiBoard";
 
 // Connection timeout in seconds
 static constexpr int CONNECT_TIMEOUT_SEC = 60;
+
+static bool StopDhcpBeforeStationTeardown() {
+    auto* netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    if (!netif) {
+        return true;
+    }
+    // Cancel the on-demand DHCP callback while its netif is still alive.
+    // The station's Stop() destroys that interface, including during connection timeout.
+    const auto result = esp_netif_dhcpc_stop(netif);
+    if (result != ESP_OK && result != ESP_ERR_ESP_NETIF_DHCP_ALREADY_STOPPED) {
+        ESP_LOGE(TAG, "DHCP stop failed; keeping station alive: %s", esp_err_to_name(result));
+        return false;
+    }
+    ESP_LOGI(TAG, "DHCP stopped before station teardown");
+    return true;
+}
 
 WifiBoard::WifiBoard() {
     // Create connection timeout timer
@@ -163,6 +180,9 @@ void WifiBoard::OnWifiConnectTimeout(void* arg) {
     auto* board = static_cast<WifiBoard*>(arg);
     ESP_LOGW(TAG, "WiFi connection timeout, entering config mode");
 
+    if (!StopDhcpBeforeStationTeardown()) {
+        return;
+    }
     WifiManager::GetInstance().StopStation();
     board->StartWifiConfigMode();
 }
@@ -204,21 +224,27 @@ void WifiBoard::EnterWifiConfigMode() {
         // Reset protocol (close audio channel, reset protocol)
         Application::GetInstance().ResetProtocol();
 
-        xTaskCreate([](void* arg) {
-            auto* board = static_cast<WifiBoard*>(arg);
+        xTaskCreate(
+            [](void* arg) {
+                auto* board = static_cast<WifiBoard*>(arg);
 
-            // Wait for 1 second to allow speaking to finish gracefully
-            vTaskDelay(pdMS_TO_TICKS(1000));
+                // Wait for 1 second to allow speaking to finish gracefully
+                vTaskDelay(pdMS_TO_TICKS(1000));
 
-            // Stop any ongoing connection attempt
-            esp_timer_stop(board->connect_timer_);
-            WifiManager::GetInstance().StopStation();
+                // Stop any ongoing connection attempt
+                esp_timer_stop(board->connect_timer_);
+                if (!StopDhcpBeforeStationTeardown()) {
+                    vTaskDelete(nullptr);
+                    return;
+                }
+                WifiManager::GetInstance().StopStation();
 
-            // Enter config mode
-            board->StartWifiConfigMode();
+                // Enter config mode
+                board->StartWifiConfigMode();
 
-            vTaskDelete(NULL);
-        }, "wifi_cfg_delay", 4096, this, 2, NULL);
+                vTaskDelete(NULL);
+            },
+            "wifi_cfg_delay", 4096, this, 2, NULL);
         return;
     }
 
@@ -229,6 +255,9 @@ void WifiBoard::EnterWifiConfigMode() {
 
     // Stop any ongoing connection attempt
     esp_timer_stop(connect_timer_);
+    if (!StopDhcpBeforeStationTeardown()) {
+        return;
+    }
     WifiManager::GetInstance().StopStation();
 
     StartWifiConfigMode();
