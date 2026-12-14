@@ -143,7 +143,9 @@ void PixPhase0Display::SetStatus(const char* status) {
             view_.UpdateHeader(Application::GetInstance().GetDeviceState(), thinking_,
                                Board::GetInstance().GetNetworkStateIcon(),
                                static_cast<LvglTheme*>(current_theme_)->icon_font()->font(),
-                               current_theme_->GetTextFont()->font());
+                               current_theme_->GetTextFont()->font(),
+                               state == kDeviceStateListening &&
+                                   esp_timer_get_time() < listening_hint_until_us_);
         if (top_bar_)
             lv_obj_add_flag(top_bar_, LV_OBJ_FLAG_HIDDEN);
         if (status_bar_) {
@@ -156,6 +158,12 @@ void PixPhase0Display::SetStatus(const char* status) {
             else lv_obj_remove_flag(content_, LV_OBJ_FLAG_HIDDEN);
         }
     }
+}
+
+void PixPhase0Display::ShowListeningReadyHint() {
+    listening_hint_until_us_ = esp_timer_get_time() + 2000000;
+    ESP_LOGI("PixUI", "Listening ready after wake-word interrupt");
+    UpdateStatusBar(true);
 }
 
 void PixPhase0Display::ShowNotification(const char* notification, int duration_ms) {
@@ -178,7 +186,9 @@ void PixPhase0Display::UpdateStatusBar(bool update_all) {
         thinking_ = false;
     view_.UpdateHeader(state, thinking_, Board::GetInstance().GetNetworkStateIcon(),
                        static_cast<LvglTheme*>(current_theme_)->icon_font()->font(),
-                       current_theme_->GetTextFont()->font());
+                       current_theme_->GetTextFont()->font(),
+                       state == kDeviceStateListening &&
+                           esp_timer_get_time() < listening_hint_until_us_);
     if (state == kDeviceStateIdle && !manual_navigation_ && !model_.loading &&
         business_deadline_us_.load() == 0)
         view_.ShowStandby(false, Application::GetInstance().IsVoiceServiceConnected(),
@@ -210,6 +220,7 @@ void PixPhase0Display::SetChatMessage(const char* role, const char* content) {
         if (std::strcmp(role, "user") == 0 && content[0])
             manual_navigation_ = false;
         if (std::strcmp(role, "user") == 0 && content[0]) {
+            listening_hint_until_us_ = 0;
             runtime_->BeginTurn();
             runtime_->ObserveUserSpeech(content);
         }
@@ -320,10 +331,9 @@ void PixPhase0Display::RestartBusinessTimer() {
         return;
     const bool active = esp_timer_is_active(business_timer_);
     CancelBusinessTimer();
-    business_deadline_us_ = esp_timer_get_time() + 20000000;
-    if (esp_timer_start_once(business_timer_, 20000000) == ESP_OK)
-        ESP_LOGI("PixUI", "Business page timer %s: 20000ms",
-                 active ? "restarted" : "started");
+    business_deadline_us_ = esp_timer_get_time() + 30000000;
+    if (esp_timer_start_once(business_timer_, 30000000) == ESP_OK)
+        ESP_LOGI("PixUI", "Business page timer %s: 30000ms", active ? "restarted" : "started");
     else
         business_deadline_us_ = 0;
 }

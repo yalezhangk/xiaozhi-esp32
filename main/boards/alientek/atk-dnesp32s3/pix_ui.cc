@@ -79,9 +79,9 @@ void UiView::Create(lv_obj_t* parent) {
     lv_obj_set_style_transform_scale(brand_label_, 180, 0);
     lv_obj_set_style_text_color(brand_label_, lv_color_hex(0xF4F7F6), 0);
     lv_label_set_text(brand_label_, "PIX · 12 kV");
-    ai_label_ = lv_label_create(header_);
-    lv_obj_set_pos(ai_label_, 189, 3);
-    lv_obj_set_width(ai_label_, 91);
+    ai_label_ = lv_label_create(root_);
+    lv_obj_set_pos(ai_label_, 170, 3);
+    lv_obj_set_width(ai_label_, 110);
     lv_label_set_long_mode(ai_label_, LV_LABEL_LONG_CLIP);
     wifi_label_ = lv_label_create(header_);
     lv_obj_set_pos(wifi_label_, 286, 1);
@@ -118,6 +118,7 @@ void UiView::Create(lv_obj_t* parent) {
         lv_obj_set_style_radius(page_dots_[i], LV_RADIUS_CIRCLE, 0);
         lv_obj_set_style_bg_opa(page_dots_[i], LV_OPA_COVER, 0);
     }
+    lv_obj_move_foreground(ai_label_);
     qr_pixels_.resize(185 * 185 * 2);
     standby_ = lv_obj_create(parent);
     Plain(standby_);
@@ -193,7 +194,8 @@ void UiView::HideStandby() {
 }
 
 void UiView::UpdateHeader(DeviceState state, bool thinking, const char* network_icon,
-                          const lv_font_t* icon_font, const lv_font_t* text_font) {
+                          const lv_font_t* icon_font, const lv_font_t* text_font,
+                          bool listening_ready_hint) {
     if (!header_)
         return;
     const char* text = en_ ? "OFFLINE" : "离线";
@@ -208,6 +210,8 @@ void UiView::UpdateHeader(DeviceState state, bool thinking, const char* network_
     }
     if (network_icon && std::strcmp(network_icon, MATERIAL_SYMBOLS_WIFI_OFF) == 0)
         text = en_ ? "OFFLINE" : "离线";
+    else if (listening_ready_hint && state == kDeviceStateListening)
+        text = en_ ? "GO AHEAD" : "我在，请讲";
     else if (thinking && state == kDeviceStateListening)
         text = en_ ? "THINKING" : "思考中";
     if (std::strcmp(lv_label_get_text(ai_label_), text) != 0)
@@ -869,7 +873,7 @@ void UiView::Mechanics(const cJSON* data) {
         lv_label_set_long_mode(value, LV_LABEL_LONG_CLIP);
         Label(x + 108, 62, 35, "ms", &lv_font_montserrat_14, 0xA9B9BE);
     }
-    Label(0, 94, 80, en_ ? "mm" : "单位 mm", nullptr, 0xA9B9BE);
+    Label(0, 94, 80, "mm", &lv_font_montserrat_14, 0xA9B9BE);
     for (int phase = 0; phase < 3; ++phase)
         Label(92 + phase * 70, 94, 55, std::string(1, "ABC"[phase]),
               &lv_font_montserrat_14, 0xA9B9BE);
@@ -886,18 +890,6 @@ void UiView::Mechanics(const cJSON* data) {
                 std::snprintf(number, sizeof(number), "--");
             Label(92 + phase * 70, 120 + metric * 30, 60, number,
                   &lv_font_montserrat_14);
-        }
-    }
-    const auto event_id = Text(data, "event_id");
-    if (!event_id.empty()) {
-        auto label = Label(0, 173, en_ ? 304 : 420,
-                           std::string(en_ ? "Latest event: " : "最近事件：") + event_id,
-                           font_, 0xA9B9BE);
-        lv_label_set_long_mode(label, LV_LABEL_LONG_CLIP);
-        if (!en_) {
-            lv_obj_set_style_transform_pivot_x(label, 0, 0);
-            lv_obj_set_style_transform_pivot_y(label, 0, 0);
-            lv_obj_set_style_transform_scale(label, 180, 0);
         }
     }
 }
@@ -1225,20 +1217,6 @@ void UiView::History(const UiModel& model, const cJSON* data) {
                       end->valuedouble - start->valuedouble <= 86400 ? "%m/%d %H:%M" : "%Y-%m-%d",
                       &date);
         Label(i ? 215 : 32, 104, 90, text, &lv_font_montserrat_14);
-    }
-    const auto sampling = Item(data, "source_sampling_seconds");
-    const std::string raw =
-        cJSON_IsNumber(sampling)
-            ? (sampling->valueint == 900     ? "15min"
-               : sampling->valueint == 86400 ? "1d"
-                                             : std::to_string(sampling->valueint) + "s")
-            : "--";
-    auto metadata = Label(0, 138, en_ ? 304 : 430,
-                          raw + (en_ ? " raw / min-max bins  " : "原始 / 分桶保峰 ") + unit, font_);
-    if (!en_) {
-        lv_obj_set_style_transform_pivot_x(metadata, 0, 0);
-        lv_obj_set_style_transform_pivot_y(metadata, 0, 0);
-        lv_obj_set_style_transform_scale(metadata, 180, 0);
     }
 }
 

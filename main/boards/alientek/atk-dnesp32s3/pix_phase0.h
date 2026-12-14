@@ -19,6 +19,7 @@ public:
     void SetupUI() override;
     void SetChatMessage(const char* role, const char* content) override;
     void SetStatus(const char* status) override;
+    void ShowListeningReadyHint() override;
     void ShowNotification(const char* notification, int duration_ms = 3000) override;
     void UpdateStatusBar(bool update_all = false) override;
     void SetTheme(Theme* theme) override;
@@ -45,4 +46,5 @@ private:
     bool manual_navigation_ = false;
     std::atomic<bool> thinking_{false};
     std::atomic<int64_t> notification_until_us_{0};
+    int64_t listening_hint_until_us_ = 0;
 };

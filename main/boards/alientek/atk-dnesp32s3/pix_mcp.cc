@@ -651,7 +651,11 @@ void Runtime::RegisterTools() {
                 return ReturnValue(Submit(std::move(request)));
             });
     };
-    add("get_overview", "运行总览/overview: health, active alarms and positions.", {});
+    add("get_overview",
+        "运行总览/overview: health, active alarm IDs, highest temperature and rise, positions, "
+        "environment, electrical, PD and breaker-life summaries. 对'设备运行怎么样'等整体状态问题，"
+        "只调用本工具并直接回答；仅在用户明确追问告警或测温详情时调用对应工具。",
+        {});
     add("get_asset", "电子铭牌及配置/asset: section=nameplate or solution.",
         {std::vector<Property>{String("section", "nameplate")}});
     add("get_thermal",
@@ -712,9 +716,11 @@ void Runtime::RegisterTools() {
     server.AddTool(
         "self.pix.show_page",
         "页面及语言/page and language. Specify action explicitly. "
-        "action=sync_language for EVERY ordinary conversation and explicit reply language. "
+        "action=sync_language when reply or display language needs changing. "
         "action=show_current redisplays the last result without TF I/O. "
-        "Only action=query opens the requested page. A pending result is not an opened page; "
+        "Business get_* queries already update the LCD; do not query the same page again. "
+        "Use action=query only for navigation without an existing query. A pending result is not "
+        "an opened page; "
         "wait for self.pix.get_result to return status=ok before confirming navigation. "
         "The LCD returns to standby when the voice session ends. "
         "A successful business query updates LCD; get_asset opens the fixed passport page; "

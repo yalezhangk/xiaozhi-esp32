@@ -19,7 +19,8 @@ public:
     void UpdateStandbyFonts(const lv_font_t* text_font, const lv_font_t* icon_font);
     void HideStandby();
     void UpdateHeader(DeviceState state, bool thinking, const char* network_icon,
-                      const lv_font_t* icon_font, const lv_font_t* text_font);
+                      const lv_font_t* icon_font, const lv_font_t* text_font,
+                      bool listening_ready_hint = false);
     bool Created() const { return root_ != nullptr; }
 
 private:

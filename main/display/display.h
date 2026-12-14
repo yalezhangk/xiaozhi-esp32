@@ -41,6 +41,7 @@ public:
     virtual ~Display();
 
     virtual void SetStatus(const char* status);
+    virtual void ShowListeningReadyHint() {}
     virtual void ShowNotification(const char* notification, int duration_ms = 3000);
     virtual void ShowNotification(const std::string& notification, int duration_ms = 3000);
     // Returns true when the requested emotion was accepted and set in the rendering
