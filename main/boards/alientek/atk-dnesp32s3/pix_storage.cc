@@ -237,8 +237,7 @@ bool Package::SafeVersion(const std::string& value) {
 }
 
 bool Package::Scene(const std::string& value) {
-    return value == "normal" || value == "thermal" || value == "humid" || value == "breaker" ||
-           value == "pd" || value == "combined";
+    return value == "normal" || value == "thermal";
 }
 
 void Package::Invalidate(const std::string& error) {
@@ -348,7 +347,7 @@ bool Package::Open(bool verify_all) {
                 auto value = stream.Value(key == "scene_ids" ? 256 : 128);
                 if (value && (cJSON_IsObject(value.get()) ||
                               (cJSON_IsArray(value.get()) &&
-                               (key != "scene_ids" || cJSON_GetArraySize(value.get()) != 6))))
+                                (key != "scene_ids" || cJSON_GetArraySize(value.get()) != 2))))
                     return false;
                 if (!value || !cJSON_AddItemToObject(metadata.get(), key.c_str(), value.get()))
                     return false;
@@ -402,7 +401,9 @@ bool Package::Open(bool verify_all) {
         !Integer(Item(metadata.get(), "sampling_seconds"), 900, 900, interval) ||
         !Integer(Item(metadata.get(), "sample_count_per_scene"), 17000, 18000, samples) ||
         end - start != samples * 900 || files_.empty() ||
-        Text(metadata.get(), "algorithm_version") != "demo-model-1")
+         (Text(metadata.get(), "algorithm_version") != "demo-model-1" &&
+          Text(metadata.get(), "algorithm_version") != "demo-model-2" &&
+          Text(metadata.get(), "algorithm_version") != "demo-model-3"))
         return false;
     std::tm dates[2]{};
     for (int i = 0; i < 2; ++i) {
@@ -412,17 +413,16 @@ bool Package::Open(bool verify_all) {
 #else
         gmtime_r(&time, &dates[i]);
 #endif
-        if (dates[i].tm_mday != 1 || dates[i].tm_hour || dates[i].tm_min || dates[i].tm_sec)
+        if (dates[i].tm_mday != 11 || dates[i].tm_hour || dates[i].tm_min || dates[i].tm_sec)
             return false;
     }
     if ((dates[1].tm_year - dates[0].tm_year) * 12 + dates[1].tm_mon - dates[0].tm_mon != 6)
         return false;
     auto scenes = Item(metadata.get(), "scene_ids");
-    constexpr const char* expected_scenes[] = {"normal",  "thermal", "humid",
-                                               "breaker", "pd",      "combined"};
-    if (cJSON_GetArraySize(scenes) != 6)
+    constexpr const char* expected_scenes[] = {"normal", "thermal"};
+    if (cJSON_GetArraySize(scenes) != 2)
         return false;
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 2; ++i) {
         auto value = cJSON_GetArrayItem(scenes, i);
         if (!cJSON_IsString(value) || std::strcmp(value->valuestring, expected_scenes[i]))
             return false;
@@ -448,7 +448,9 @@ bool Package::Open(bool verify_all) {
         !Integer(Item(config.get(), "max_tick"), 1, 65535, maximum) ||
         !Integer(Item(config.get(), "tick_seconds"), 30, 30, tick) ||
         !Scene(Text(config.get(), "default_scene")) ||
-        Text(config.get(), "algorithm_version") != "demo-model-1" ||
+         (Text(config.get(), "algorithm_version") != "demo-model-1" &&
+          Text(config.get(), "algorithm_version") != "demo-model-2" &&
+          Text(config.get(), "algorithm_version") != "demo-model-3") ||
         Text(config.get(), "timezone") != "Asia/Shanghai" ||
         !cJSON_IsTrue(Item(config.get(), "demo")))
         return false;

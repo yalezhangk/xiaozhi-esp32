@@ -4,6 +4,16 @@ Push-Location $pixRoot
 try {
     $pixOutput = Join-Path $pixRoot '.tmp/pix_ui_previews'
     New-Item -ItemType Directory -Path $pixOutput -Force | Out-Null
+    $pixVersion = (Get-Content tools/pix_demo/demo_config.json -Raw | ConvertFrom-Json).dataset_version
+    $pixCardRoot = Join-Path $pixOutput 'card/pix_demo'
+    $pixVersions = Join-Path $pixCardRoot 'versions'
+    New-Item -ItemType Directory -Path $pixVersions -Force | Out-Null
+    $pixSource = Join-Path $pixRoot "dist/pix_demo_tf/pix_demo/versions/$pixVersion"
+    $pixInstalled = Join-Path $pixVersions $pixVersion
+    if (-not (Test-Path -LiteralPath $pixInstalled)) {
+        Copy-Item -LiteralPath $pixSource -Destination $pixInstalled -Recurse
+    }
+    Set-Content -LiteralPath (Join-Path $pixCardRoot 'CURRENT') -Value $pixVersion -Encoding ascii
     $pixUtf8 = [System.Text.UTF8Encoding]::new($false)
     $pixRequests = @(
         '{"tool":"get_overview","tick":0}',
@@ -26,7 +36,7 @@ try {
         '{"tool":"get_asset","section":"nameplate","tick":0}',
         '{"tool":"get_asset","section":"solution","tick":0}'
     )
-    $pixRaw = @($pixRequests | & ./.tmp/pix_data_probe.exe dist/pix_demo_phase2_dev/pix_demo)
+    $pixRaw = @($pixRequests | & ./.tmp/pix_data_probe.exe $pixCardRoot)
     if ($LASTEXITCODE -ne 0 -or $pixRaw.Count -ne $pixRequests.Count) { throw 'Native fixture query failed' }
     $pixNames = @('overview', 'thermal', 'thermal_detail', 'history', 'history_three',
         'environment','breaker','breaker_geometry','breaker_life','pd','pd_detail',
@@ -63,7 +73,7 @@ try {
     Add-Type -AssemblyName System.Drawing
     foreach ($pixLanguage in @('zh-CN','en')) {
         foreach ($pixAlarmPage in @('alarms','alarm_detail')) {
-            $pixAlarm = '{"tool":"get_alarms","section":"overview","status":"active","limit":5,"tick":0,"language":"' + $pixLanguage + '"}' | & ./.tmp/pix_data_probe.exe dist/pix_demo_phase2_dev/pix_demo | ConvertFrom-Json
+            $pixAlarm = '{"tool":"get_alarms","section":"overview","status":"active","limit":5,"tick":0,"language":"' + $pixLanguage + '"}' | & ./.tmp/pix_data_probe.exe $pixCardRoot | ConvertFrom-Json
             if ($pixAlarm.status -ne 'ok') { throw 'Alarm language fixture failed' }
             $pixAlarm | Add-Member -NotePropertyName ui_page -NotePropertyValue $pixAlarmPage
             $pixAlarm | Add-Member -NotePropertyName ui_status -NotePropertyValue active

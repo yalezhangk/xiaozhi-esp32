@@ -45,8 +45,8 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(CONFIG.count, 17568)
         value = CONFIG.model_dump(mode="json")
         value.update(
-            history_start="2024-01-01T00:00:00+08:00",
-            history_end="2024-07-01T00:00:00+08:00",
+            history_start="2024-01-11T00:00:00+08:00",
+            history_end="2024-07-11T00:00:00+08:00",
         )
         leap = DemoConfig.model_validate(value)
         self.assertEqual(leap.count, 182 * 96)
@@ -61,7 +61,7 @@ class ContractTests(unittest.TestCase):
             {"history_end": "2026-12-01T00:00:00Z"},
             {"web_base_url": "http://example.com"},
             {"web_base_url": "https://user:secret@example.com"},
-            {"scene_ids": ["normal"]},
+            {"scene_ids": ["thermal"]},
             {"unexpected": 1},
         ]
         for changes in cases:
@@ -164,7 +164,7 @@ class ContractTests(unittest.TestCase):
         )
 
     def test_snapshot_identity_language_missing_and_bounds(self) -> None:
-        baseline = read_json(DATA / "scenarios/thermal/baseline.json")
+        baseline = read_json(DATA / "scenarios/normal/baseline.json")
         original = copy.deepcopy(baseline)
         zh = snapshot(baseline, CONFIG, 42, "zh-CN")
         en = snapshot(baseline, CONFIG, 42, "en")
@@ -173,6 +173,39 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(zh, en)
         self.assertEqual(baseline, original)
         self.assertEqual(zh["as_of"], baseline["as_of"] + 42 * 30)
+        for tick in (0, 1, 42, CONFIG.max_tick):
+            current = snapshot(baseline, CONFIG, tick, "zh-CN")["data"]
+            for point in range(1, 13):
+                key = f"T{point:02d}.temperature_c"
+                self.assertLessEqual(
+                    abs(current["thermal"][key] - original["data"]["thermal"][key]),
+                    8,
+                )
+            for field in ("ambient_c", "humidity_pct"):
+                self.assertLessEqual(
+                    abs(
+                        current["environment"][field]
+                        - original["data"]["environment"][field]
+                    ),
+                    8,
+                )
+            self.assertEqual(
+                current["environment"]["ambient_c"]
+                - current["environment"]["dew_point_c"],
+                current["environment"]["dew_margin_k"],
+            )
+            for phase in "ABC":
+                amplitude = f"{phase}.amplitude_pc"
+                noise = f"{phase}.noise_pc"
+                repetition = f"{phase}.repetition_hz"
+                peak = f"{phase}.peak_24h_pc"
+                pd = current["pd"]
+                baseline_pd = original["data"]["pd"]
+                self.assertLessEqual(abs(pd[amplitude] - baseline_pd[amplitude]), 8)
+                self.assertLessEqual(abs(pd[noise] - baseline_pd[noise]), 3)
+                self.assertEqual(pd[repetition], 100 + pd[amplitude] // 4)
+                self.assertEqual(pd[peak], baseline_pd[peak])
+                self.assertLessEqual(pd[amplitude], pd[peak])
         baseline["data"]["thermal"]["T08.temperature_c"] = MISSING
         self.assertEqual(
             snapshot(baseline, CONFIG, 42, "en")["data"]["thermal"][
@@ -247,7 +280,7 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(
                 (card / "CURRENT").read_text().strip(), CONFIG.dataset_version
             )
-            bad = installed2 / "scenarios/thermal/baseline.json"
+            bad = installed2 / "scenarios/normal/baseline.json"
             bad.write_bytes(bad.read_bytes() + b" ")
             with self.assertRaises(ValueError):
                 select(card, config2.dataset_version, web2, True)

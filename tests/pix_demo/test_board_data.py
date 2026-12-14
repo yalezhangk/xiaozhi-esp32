@@ -163,7 +163,7 @@ class BoardDataTests(unittest.TestCase):
         finally:
             probe.close()
 
-    def test_01_current_five_modules_and_six_scenes(self) -> None:
+    def test_01_current_five_modules_and_two_scenes(self) -> None:
         for scene in CONFIG.scene_ids:
             baseline = read_json(
                 SOURCE / "scenarios" / scene / "baseline.json"
@@ -213,6 +213,24 @@ class BoardDataTests(unittest.TestCase):
                         self.assertEqual(
                             result["data"]["units"][metric.name], metric.unit
                         )
+            for tick in (1, 42, CONFIG.max_tick):
+                expected = snapshot(baseline, CONFIG, tick, "zh-CN")
+                for tool, module in (("get_environment", "environment"),
+                                     ("get_pd", "pd")):
+                    result = self.probe.query(tool, scene=scene, tick=tick)
+                    self.assertEqual(result["status"], "ok", result)
+                    for metric in schemas()[module]:
+                        self.assertAlmostEqual(
+                            result["data"][metric.name],
+                            expected["data"][module][metric.name] / metric.scale,
+                            places=8,
+                        )
+            phase_b = self.probe.query("get_pd", scene=scene, point="B", tick=42)
+            self.assertEqual(phase_b["status"], "ok", phase_b)
+            self.assertIn("B.mean_24h_pc", phase_b["data"])
+            self.assertIn("B.peak_24h_pc", phase_b["data"])
+            self.assertNotIn("A.mean_24h_pc", phase_b["data"])
+            self.assertNotIn("C.mean_24h_pc", phase_b["data"])
 
     def test_02_all_thermal_golden_vectors(self) -> None:
         vectors = read_json(SOURCE / "golden_vectors.json")
@@ -311,7 +329,7 @@ class BoardDataTests(unittest.TestCase):
         cursor = 0
         while cursor is not None:
             result = self.probe.query(
-                "get_breaker", scene="breaker", section="events", cursor=cursor
+                "get_breaker", scene="thermal", section="events", cursor=cursor
             )
             self.assertEqual(result["status"], "ok", result)
             seen.extend(result["data"]["events"])
@@ -321,7 +339,7 @@ class BoardDataTests(unittest.TestCase):
         for action in (seen[0], seen[-1]):
             result = self.probe.query(
                 "get_breaker",
-                scene="breaker",
+                scene="thermal",
                 section="mechanical",
                 event_id=action["id"],
             )
@@ -331,12 +349,10 @@ class BoardDataTests(unittest.TestCase):
                 action["data"]["mechanical"]["closing_time_ms"],
             )
         result = self.probe.query(
-            "get_protection", scene="combined", section="events"
+            "get_protection", scene="thermal", section="events"
         )
-        self.assertEqual(len(result["data"]["events"]), 1)
-        self.assertEqual(
-            result["data"]["events"][0]["data"]["fault_current_a"], 6000
-        )
+        self.assertEqual(result["status"], "ok", result)
+        self.assertEqual(result["data"]["events"], [])
 
     def test_06_alarm_units_translations_and_scene_isolation(self) -> None:
         for language in ("zh-CN", "en"):
@@ -356,28 +372,25 @@ class BoardDataTests(unittest.TestCase):
             "get_alarms", scene="normal", status="active"
         )
         self.assertEqual(normal["data"]["events"], [])
-        self.assertEqual(
-            len(
-                self.probe.query(
-                    "get_alarms", scene="combined", status="active", limit=5
-                )["data"]["events"]
-            ),
-            4,
+        thermal = self.probe.query(
+            "get_alarms", scene="thermal", status="active", limit=5
         )
+        self.assertEqual(thermal["status"], "ok", thermal)
+        self.assertEqual(len(thermal["data"]["events"]), 1)
 
     def test_06_alarm_pagination_is_active_first_and_time_ordered(self) -> None:
         events = []
         cursor = 0
         while cursor is not None:
             result = self.probe.query(
-                "get_alarms", scene="combined", status="all", limit=5,
+                "get_alarms", scene="thermal", status="all", limit=1,
                 cursor=cursor,
             )
             self.assertEqual(result["status"], "ok", result)
             events.extend(result["data"]["events"])
             cursor = result["data"]["next_cursor"]
-        self.assertEqual(len(events), 10)
-        self.assertEqual(len({event["id"] for event in events}), 10)
+        self.assertEqual(len(events), 2)
+        self.assertEqual(len({event["id"] for event in events}), 2)
         order = [
             (event["data"]["status"] != "active", -event["timestamp"])
             for event in events
@@ -407,9 +420,8 @@ class BoardDataTests(unittest.TestCase):
                     (data["start"], data["end"]),
                     (original["start"], original["end"]),
                 )
-                self.assertEqual(
-                    data["health_statistics"], original["health_statistics"]
-                )
+                self.assertNotIn("health_statistics", data)
+                self.assertNotIn("health_statistics", original)
                 self.assertEqual(
                     data["mechanical_statistics"],
                     original["mechanical_statistics"],
@@ -449,19 +461,29 @@ class BoardDataTests(unittest.TestCase):
             ("get_breaker", "waveform_summary"),
             ("get_pd", "prpd_summary"),
         ):
-            result = self.probe.query(tool, scene="combined", section=section)
+            result = self.probe.query(tool, scene="thermal", section=section)
             self.assertEqual(result["status"], "ok", result)
             self.assertTrue(result["data"])
             self.assertNotIn('"samples"', json.dumps(result))
         for section in ("nameplate", "solution"):
             result = self.probe.query("get_asset", section=section)
             self.assertEqual(result["status"], "ok", result)
+        fields = self.probe.query("get_asset", section="nameplate")["data"]["fields"]
+        self.assertEqual(fields["rated_voltage_kv"]["value"], 12)
+        self.assertEqual(fields["rated_current_a"]["value"], 1250)
+        self.assertEqual(fields["short_circuit_breaking_current_ka"]["value"], 31.5)
+        self.assertEqual(fields["rated_frequency_hz"]["value"], 50)
+        self.assertEqual(fields["short_time_withstand_ka"]["value"], 25)
+        self.assertEqual(fields["short_circuit_breaking_current_ka"]["source"],
+                         "FLASH_NAMEPLATE")
 
     def test_09_invalid_inputs(self) -> None:
         cases = [
             ("get_thermal", {"point": "../T08"}),
             ("get_thermal", {"point": "T13"}),
             ("get_overview", {"scene": "evil"}),
+            ("get_overview", {"scene": "breaker"}),
+            ("get_overview", {"scene": "combined"}),
             ("get_overview", {"tick": 2880}),
             ("get_overview", {"language": "fr"}),
             ("get_history", {"metric": "evil"}),
@@ -503,6 +525,12 @@ class BoardDataTests(unittest.TestCase):
             self.assertEqual(fallback["status"], "fallback")
             self.assertEqual(fallback["scene_id"], "normal")
             self.assertFalse(fallback["history_available"])
+            backup_nameplate = self.probe.query("get_asset", scene="thermal")
+            self.assertEqual(backup_nameplate["status"], "fallback")
+            self.assertEqual(
+                backup_nameplate["nameplate"]["fields"]
+                ["short_circuit_breaking_current_ka"]["value"], 31.5
+            )
             self.assertEqual(
                 self.probe.query("get_history")["error"],
                 "FULL_DATA_UNAVAILABLE",
@@ -668,8 +696,8 @@ class BoardDataTests(unittest.TestCase):
             | {
                 "dataset_version": "pix-demo-phase2-host-v2",
                 "seed": CONFIG.seed + 1,
-                "history_start": "2026-09-01T00:00:00+08:00",
-                "history_end": "2027-03-01T00:00:00+08:00",
+                "history_start": "2026-09-11T00:00:00+08:00",
+                "history_end": "2027-03-11T00:00:00+08:00",
             }
         )
         tf, _ = generate(config2, Path(self.temporary.name) / "update")

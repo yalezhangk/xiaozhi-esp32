@@ -293,7 +293,7 @@ def events_for(
 def life_at(actions: list[dict[str, Any]], timestamp: int) -> list[int]:
     happened = [item for item in actions if item["timestamp"] <= timestamp]
     openings = [item for item in happened if item["data"]["action"] == "open"]
-    remaining = 90000 - sum(
+    remaining = 91307 - sum(
         item["data"]["life_consumption_millipct"] for item in openings
     )
     return [
@@ -332,17 +332,10 @@ def active_conditions(
     return result
 
 
-def health(conditions: dict[str, Any]) -> dict[str, Any]:
-    scores = {
-        module: 60 if module in conditions else 100 for module in MODULES
-    }
-    score = sum(scores.values()) // 5
-    status = "severe" if score < 70 else "alarm" if conditions else "normal"
+def health() -> dict[str, Any]:
     return {
-        "index": score,
-        "status": status,
-        "modules": scores,
-        "rule": "demo-model-1: equal weights; active module=60, otherwise=100",
+        "index": 98,
+        "status": "normal",
     }
 
 
@@ -354,6 +347,8 @@ def histories(
     energy, reactive = 100000.0, 40000.0
     previous: list[int] | None = None
     pd_window: list[deque[tuple[int, int]]] = [deque() for _ in range(3)]
+    pd_mean_window: list[deque[int]] = [deque() for _ in range(3)]
+    pd_mean_sum = [0, 0, 0]
     alarms: dict[str, dict[str, Any]] = {}
     last_data: dict[str, dict[str, int]] = {}
     mechanical = events["breaker"][0]["data"]["mechanical"]
@@ -474,11 +469,17 @@ def histories(
             while window and window[-1][1] <= amplitude:
                 window.pop()
             window.append((index, amplitude))
+            mean_window = pd_mean_window[phase]
+            mean_window.append(amplitude)
+            pd_mean_sum[phase] += amplitude
+            if len(mean_window) > 96:
+                pd_mean_sum[phase] -= mean_window.popleft()
             pd_values.extend(
                 [
                     amplitude,
                     80 + phase * 5,
                     100 + amplitude // 4,
+                    round(pd_mean_sum[phase] / len(mean_window)),
                     window[0][1],
                     int(amplitude > 1000),
                 ]
@@ -538,7 +539,6 @@ def histories(
     last_data["breaker_life"] = dict(
         zip([field.name for field in definitions["breaker_life"]], life)
     )
-    conditions = active_conditions(last_data, mechanical)
     baseline = {
         "schema_version": 1,
         "dataset_version": config.dataset_version,
@@ -560,7 +560,7 @@ def histories(
             "earth_switch": "open",
             "interlock_ok": True,
         },
-        "health": health(conditions),
+        "health": health(),
         "active_alarm_ids": [item["id"] for item in alarms.values()],
     }
     return rows, baseline
@@ -666,7 +666,7 @@ def media(
 def report_summaries(
     config: DemoConfig,
     scene: str,
-    monthly: dict[str, Any],
+    rows: dict[str, list[list[int]]],
     events: dict[str, list[dict[str, Any]]],
 ) -> list[dict[str, Any]]:
     windows = [
@@ -678,14 +678,21 @@ def report_summaries(
     reports = []
     for name, start, end in windows:
         # Special reports use an explicit fortnight window, derived separately below.
-        stats = {
-            module: [
-                bucket
-                for bucket in buckets
-                if bucket["start"] >= start and bucket["end"] <= end
+        stats = {}
+        for module, fields in schemas().items():
+            step = 86400 if module == "breaker_life" else 900
+            selected = rows[module][
+                (start - config.start) // step : (end - config.start) // step
             ]
-            for module, buckets in monthly.items()
-        }
+            stats[module] = aggregate(
+                selected, fields,
+                start + (85500 if module == "breaker_life" else 0),
+                step, "daily" if name == "abnormal" else "monthly",
+            )
+            if module == "breaker_life":
+                for bucket in stats[module]:
+                    bucket["start"] -= 85500
+                    bucket["end"] -= 85500
         actions = [
             item
             for item in events["breaker"]
@@ -718,18 +725,6 @@ def report_summaries(
                     "min": min(values) if values else None,
                     "max": max(values) if values else None,
                 }
-        scores = []
-        for timestamp in range(start, end, 900):
-            modules = {
-                item["data"]["module"]
-                for item in events["alarm"]
-                if item["timestamp"] <= timestamp
-                and (
-                    item["data"]["recovered_at"] is None
-                    or timestamp < item["data"]["recovered_at"]
-                )
-            }
-            scores.append(100 - 8 * len(modules))
         reports.append(
             {
                 "id": f"{scene}-{name}",
@@ -741,12 +736,6 @@ def report_summaries(
                 "generated_at": config.end,
                 "statistics": stats,
                 "mechanical_statistics": mechanical_stats,
-                "health_statistics": {
-                    "count": len(scores),
-                    "sum": sum(scores),
-                    "min": min(scores),
-                    "max": max(scores),
-                },
                 "event_ids": {
                     kind: [
                         item["id"]
@@ -768,7 +757,6 @@ def export_scene(
     rows, baseline = histories(config, scene, events)
     scene_root = root / "scenarios" / scene
     write_json(scene_root / "baseline.json", baseline)
-    monthly = {}
     for module, fields in schemas().items():
         step = 86400 if module == "breaker_life" else 900
         start = config.start + (85500 if module == "breaker_life" else 0)
@@ -793,30 +781,13 @@ def export_scene(
             write_json(
                 scene_root / "aggregates" / f"{module}-{period}.json", buckets
             )
-            if period == "monthly":
-                monthly[module] = buckets
     for kind, items in events.items():
         path = scene_root / "events" / f"{kind}.jsonl"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"".join(json_bytes(item) for item in items))
     index, arrays = media(events, scene)
     write_json(scene_root / "media_index.json", index)
-    summaries = report_summaries(config, scene, monthly, events)
-    if scene != "normal":
-        special = summaries[-1]
-        for module, fields in schemas().items():
-            step = 86400 if module == "breaker_life" else 900
-            offset = (special["start"] - config.start) // step
-            start = special["start"] + (
-                85500 if module == "breaker_life" else 0
-            )
-            special["statistics"][module] = aggregate(
-                rows[module][offset:], fields, start, step, "daily"
-            )
-            if module == "breaker_life":
-                for bucket in special["statistics"][module]:
-                    bucket["start"] -= 85500
-                    bucket["end"] -= 85500
+    summaries = report_summaries(config, scene, rows, events)
     write_json(scene_root / "reports" / "report_summary.json", summaries)
     return baseline, arrays
 
@@ -905,11 +876,7 @@ def generate(config: DemoConfig, output: Path) -> tuple[Path, Path]:
             {"id": key, "zh-CN": zh, "en": en, "demo": True}
             for key, zh, en in (
                 ("normal", "正常运行", "Normal operation"),
-                ("thermal", "温升异常", "Temperature rise anomaly"),
-                ("humid", "环境高湿", "High humidity"),
-                ("breaker", "断路器机械异常", "Breaker mechanical anomaly"),
-                ("pd", "局放异常", "Partial discharge anomaly"),
-                ("combined", "综合异常", "Combined anomalies"),
+                ("thermal", "温升告警", "Temperature rise alarm"),
             )
         ],
     )
@@ -982,6 +949,7 @@ def generate(config: DemoConfig, output: Path) -> tuple[Path, Path]:
                 ("amplitude_pc", "局放量", "Partial discharge magnitude"),
                 ("noise_pc", "背景噪声", "Background noise"),
                 ("repetition_hz", "脉冲重复率", "Pulse repetition rate"),
+                ("mean_24h_pc", "24小时均值", "24-hour mean"),
                 ("peak_24h_pc", "24小时峰值", "24-hour peak"),
                 ("power_factor", "功率因数", "Power factor"),
                 ("active_kw", "有功功率", "Active power"),

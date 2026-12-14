@@ -149,16 +149,6 @@ private:
             3);
         boot_button_.OnLongPress(
             [this]() { Application::GetInstance().Schedule([this]() { display_->Home(); }); });
-        boot_button_.OnDemoClick(
-            [this]() {
-                Application::GetInstance().Schedule([this]() { display_->DemoControl(false); });
-            },
-            4);
-        boot_button_.OnDemoClick(
-            [this]() {
-                Application::GetInstance().Schedule([this]() { display_->DemoControl(true); });
-            },
-            5);
     }
 
     void InitializeSt7789Display() {

@@ -72,10 +72,14 @@ void PixPhase0Display::SetupUI() {
         const auto generation = display->business_timer_generation_.load();
         const auto deadline = display->business_deadline_us_.load();
         Application::GetInstance().Schedule([display, generation, deadline]() {
-            if (generation != display->business_timer_generation_.load() ||
-                deadline == 0 || deadline != display->business_deadline_us_.load() ||
+            if (generation != display->business_timer_generation_.load() || deadline == 0 ||
+                deadline != display->business_deadline_us_.load() ||
                 esp_timer_get_time() < deadline)
                 return;
+            if (Application::GetInstance().GetDeviceState() == kDeviceStateSpeaking) {
+                display->RestartBusinessTimer();
+                return;
+            }
             ESP_LOGI("PixUI", "Business page timer expired");
             display->business_timer_generation_++;
             display->business_deadline_us_ = 0;
@@ -105,10 +109,13 @@ void PixPhase0Display::HandleVoiceState(DeviceState state) {
         ESP_LOGI("PixUI", "Voice session ended");
         voice_session_active_ = false;
         manual_navigation_ = false;
-        CancelBusinessTimer();
-        if (runtime_)
+        const bool keep_business_page = business_deadline_us_.load() != 0;
+        if (!keep_business_page)
+            CancelBusinessTimer();
+        if (runtime_ && !model_.loading)
             runtime_->EndSession();
-        ShowStandby(false);
+        if (!model_.loading && !keep_business_page)
+            ShowStandby(false);
     } else if (state == kDeviceStateListening && !voice_session_active_) {
         voice_session_active_ = true;
         manual_navigation_ = false;
@@ -127,7 +134,8 @@ void PixPhase0Display::SetStatus(const char* status) {
         view_.Hide(!allowed);
         if (!allowed)
             view_.HideStandby();
-        else if (state == kDeviceStateIdle && !manual_navigation_)
+        else if (state == kDeviceStateIdle && !manual_navigation_ && !model_.loading &&
+                 business_deadline_us_.load() == 0)
             view_.ShowStandby(false, Application::GetInstance().IsVoiceServiceConnected(),
                               current_theme_->GetTextFont()->font(),
                               static_cast<LvglTheme*>(current_theme_)->icon_font()->font());
@@ -171,7 +179,8 @@ void PixPhase0Display::UpdateStatusBar(bool update_all) {
     view_.UpdateHeader(state, thinking_, Board::GetInstance().GetNetworkStateIcon(),
                        static_cast<LvglTheme*>(current_theme_)->icon_font()->font(),
                        current_theme_->GetTextFont()->font());
-    if (state == kDeviceStateIdle && !manual_navigation_)
+    if (state == kDeviceStateIdle && !manual_navigation_ && !model_.loading &&
+        business_deadline_us_.load() == 0)
         view_.ShowStandby(false, Application::GetInstance().IsVoiceServiceConnected(),
                           current_theme_->GetTextFont()->font(),
                           static_cast<LvglTheme*>(current_theme_)->icon_font()->font());
@@ -234,26 +243,31 @@ void PixPhase0Display::Draw() {
         return;
     view_.Show(model_, result.get(), current_theme_->GetTextFont()->font());
     view_.Hide(!BusinessAllowed() && model_.page != pix_demo::Page::Brand);
-    if (voice_session_active_ || manual_navigation_)
+    if (voice_session_active_ || manual_navigation_ || business_deadline_us_.load() != 0)
         view_.HideStandby();
 }
 
 void PixPhase0Display::Render(const std::string& result, const std::string& language,
                               bool business_query) {
     CJsonUniquePtr parsed(cJSON_Parse(result.c_str()));
-    const bool business_result = business_query &&
-        pix_demo::Text(parsed.get(), "status") == "ok" &&
-        !pix_demo::Text(parsed.get(), "ui_page").empty();
+    const bool awaiting_voice_result = model_.loading && !voice_session_active_;
+    const bool business_result = business_query && pix_demo::Text(parsed.get(), "status") == "ok" &&
+                                 !pix_demo::Text(parsed.get(), "ui_page").empty();
     const auto previous_page = model_.page;
     const auto previous_language = model_.language;
     model_.Accept(result, language);
-    const bool language_refresh = voice_session_active_ &&
-        business_deadline_us_.load() != 0 && model_.page == previous_page &&
-        model_.language != previous_language;
-    if (manual_navigation_ || (voice_session_active_ && (business_result || language_refresh))) {
-        Draw();
-        if (business_result && voice_session_active_ && !manual_navigation_)
+    const bool language_refresh = voice_session_active_ && business_deadline_us_.load() != 0 &&
+                                  model_.page == previous_page &&
+                                  model_.language != previous_language;
+    if (manual_navigation_ || ((voice_session_active_ || awaiting_voice_result) &&
+                               (business_result || language_refresh))) {
+        if (business_result && !manual_navigation_)
             RestartBusinessTimer();
+        Draw();
+    } else if (awaiting_voice_result && pix_demo::Text(parsed.get(), "status") != "pending") {
+        if (runtime_)
+            runtime_->EndSession();
+        ShowStandby(false);
     }
     ESP_LOGI("PixUI", "page=%s language=%s loading=%d", pix_demo::PageName(model_.page),
              model_.language.c_str(), model_.loading);
@@ -281,11 +295,6 @@ void PixPhase0Display::Navigate(int direction) {
 }
 
 void PixPhase0Display::Home() { Open(pix_demo::Page::Overview); }
-
-void PixPhase0Display::DemoControl(bool reset) {
-    if (BusinessAllowed() && runtime_)
-        runtime_->DemoControl(reset);
-}
 
 void PixPhase0Display::ShowStandby(bool listening) {
     DisplayLockGuard lock(this);

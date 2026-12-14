@@ -64,13 +64,13 @@ std::string UiEvent(const std::string& result, const Request& request) {
     if (!root)
         return result;
     auto page = request.ui_page;
+    if (request.tool == "get_asset")
+        page = "passport_fixed";
     if (page.empty()) {
         if (request.tool == "get_overview")
             page = "overview";
         else if (request.tool == "get_history")
             page = "history";
-        else if (request.tool == "get_asset")
-            page = request.section == "solution" ? "inventory" : "asset";
         else if (request.tool == "get_thermal")
             page = request.point == "all" ? "thermal" : "thermal_detail";
         else if (request.tool == "get_breaker")
@@ -434,29 +434,6 @@ void Runtime::Navigate(Request request) {
         presenter_(UiEvent(accepted, request), language_.Display(), false);
 }
 
-void Runtime::DemoControl(bool reset) {
-    constexpr const char* scenes[] = {"normal", "thermal", "humid", "breaker", "pd", "combined"};
-    std::string selected = scene_;
-    if (!reset) {
-        for (size_t i = 0; i < 6; ++i)
-            if (scene_ == scenes[i]) {
-                selected = scenes[(i + 1) % 6];
-                break;
-            }
-    }
-    CJsonUniquePtr response(
-        cJSON_Parse(Control(selected, reset ? "reset" : "switch", "", "").c_str()));
-    if (Text(response.get(), "status") != "ok") {
-        presenter_(Encode(response.get()), language_.Display(), false);
-        return;
-    }
-    Request request;
-    request.tool = "get_overview";
-    request.ui_page = "overview";
-    request.tick = 0;
-    Navigate(request);
-}
-
 std::string Runtime::Result(int id, const std::string& language) {
     if (language == "zh-CN" || language == "en")
         explicit_language_ = true;
@@ -514,8 +491,7 @@ void Runtime::Present(const std::string& result, const Request& request, uint32_
             context_.SetBusiness("electrical", "", "active_kw");
     }
     ui_pending_ = false;
-    if ((request.tool == "get_asset" || request.tool == "get_report") &&
-        request.ui_page.empty())
+    if (request.tool == "get_report" && request.ui_page.empty())
         return;
     const auto event = UiEvent(result, request);
     if (last_ui_ != event || last_presented_id_ != id) {
@@ -733,30 +709,24 @@ void Runtime::RegisterTools() {
             return ReturnValue(
                 Result(p["request_id"].value<int>(), p["language"].value<std::string>()));
         });
-    server.AddTool("self.pix.set_demo_scene",
-                   "预置场景管理/preset scene only. action=switch/reset/reload; "
-                   "scene=normal,thermal,humid,breaker,pd,combined. reload validates CURRENT "
-                   "again. Reset clears old business context.",
-                   {std::vector<Property>{String("scene"), String("action", "switch"),
-                                          String("language", "", 16)}},
-                   [this](const PropertyList& p) -> ToolResult {
-                       return ReturnValue(Control(p["scene"].value<std::string>(),
-                                                  p["action"].value<std::string>(),
-                                                  p["language"].value<std::string>(), ""));
-                   });
     server.AddTool(
         "self.pix.show_page",
-        "页面及语言/page and language. action=sync_language for EVERY ordinary conversation and "
-        "explicit reply language. action=show_current redisplays the last result without TF I/O. "
-        "A successful business query updates LCD; get_asset/get_report keep the current page. "
+        "页面及语言/page and language. Specify action explicitly. "
+        "action=sync_language for EVERY ordinary conversation and explicit reply language. "
+        "action=show_current redisplays the last result without TF I/O. "
+        "Only action=query opens the requested page. A pending result is not an opened page; "
+        "wait for self.pix.get_result to return status=ok before confirming navigation. "
+        "The LCD returns to standby when the voice session ends. "
+        "A successful business query updates LCD; get_asset opens the fixed passport page; "
+        "get_report keeps the current page. "
         "display_language=auto/zh-CN/en. action=query submits a summary "
         "for page=overview,thermal,thermal_detail,history,passport,passport_fixed,environment,"
         "breaker,pd,protection,alarms,asset,report. Legacy asset page names open passport. "
-        "Passport requests a dynamic result link; passport_fixed shows the confirmed static "
-        "main entry. Never describe the static entry as this query's result. "
+        "Passport and legacy asset page names show the confirmed fixed entry. "
+        "Never describe the static entry as this query's result. "
         "Additional detail pages: breaker_geometry,breaker_life,pd_detail,electrical_detail,"
         "alarm_detail,asset_ratings,asset_safety,inventory.",
-        {std::vector<Property>{String("page", "overview"), String("action", "sync_language"),
+        {std::vector<Property>{String("page", "overview"), Property("action", kPropertyTypeString),
                                String("language", "", 16), String("display_language")}},
         [this](const PropertyList& p) -> ToolResult {
             auto action = p["action"].value<std::string>();
@@ -769,7 +739,7 @@ void Runtime::RegisterTools() {
                     Data::ErrorResult(ErrorRequest(scene_, language_.Reply()), "INVALID_ACTION"));
             std::string page = p["page"].value<std::string>();
             if (page == "asset" || page == "asset_ratings" || page == "asset_safety" ||
-                page == "inventory")
+                page == "inventory" || page == "passport")
                 page = "passport_fixed";
             UiModel navigation;
             Page selected;

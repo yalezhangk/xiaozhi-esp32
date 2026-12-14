@@ -28,7 +28,6 @@ public:
     void CancelNavigation();
     void DisplaySnapshot(const std::string& result, const std::string& page,
                          bool business_query = false);
-    void DemoControl(bool reset);
 
 private:
     static void Worker(void* context);

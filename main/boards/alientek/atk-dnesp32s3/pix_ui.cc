@@ -1,5 +1,6 @@
 #include "pix_ui.h"
 
+#include "pix_nameplate.h"
 #include "qrcodegen.h"
 #include "src/misc/cache/instance/lv_image_cache.h"
 
@@ -157,6 +158,7 @@ void UiView::ShowStandby(bool listening, bool online, const lv_font_t* text_font
     if (lv_obj_has_flag(standby_, LV_OBJ_FLAG_HIDDEN)) {
         lv_obj_remove_flag(standby_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_move_foreground(standby_);
+        lv_obj_invalidate(standby_);
     }
     UpdateStandbyFonts(text_font, icon_font);
     auto set_text = [](lv_obj_t* label, const char* value) {
@@ -592,10 +594,10 @@ void UiView::Overview(const cJSON* data, bool fallback) {
     const std::string health_status = Text(health, "status");
     const bool known_health = health_status == "normal" || health_status == "warning" ||
                               health_status == "severe" || health_status == "alarm";
-    const uint32_t condition = fallback || alarm_count < 0 || !cJSON_IsNumber(score) ||
-                                       !known_health ? 0x687780
-        : alarm_count > 0 || health_status == "severe" || health_status == "alarm"
-            ? 0xFF4D4F : health_status == "warning" ? 0xFFB547 : 0x3DCD58;
+    const uint32_t condition = !cJSON_IsNumber(score) || !known_health
+                                   ? 0x687780
+                               : score->valuedouble < 80 ? 0xFF4D4F
+                                                        : 0x3DCD58;
     SetOverviewLabel(0, en_ ? "MAX TEMP" : "最高温度", 0xA9B9BE);
     SetOverviewLabel(1, Value(data, "highest_temperature_c", "°C"),
                      cJSON_IsNumber(Item(data, "highest_temperature_c")) &&
@@ -641,8 +643,8 @@ void UiView::Overview(const cJSON* data, bool fallback) {
     SetOverviewLabel(8, fallback ? (en_ ? "Limited data" : "数据受限")
                         : alarm_count < 0 ? (en_ ? "Unknown" : "未知")
                         : !score_valid ? (en_ ? "Unknown" : "未知")
-                        : alarm_count > 0 ? (en_ ? "Active alarm" : "存在告警")
-                        : health_status == "normal" ? (en_ ? "Normal" : "运行正常")
+                        : score->valuedouble < 80 ? (en_ ? "Alarm" : "健康告警")
+                        : health_status == "normal" ? (en_ ? "Healthy" : "健康")
                         : health_status == "warning" ? (en_ ? "Warning" : "预警")
                         : health_status == "severe" || health_status == "alarm"
                             ? (en_ ? "Alarm" : "告警")
@@ -691,14 +693,14 @@ void UiView::Overview(const cJSON* data, bool fallback) {
                          : (en_ ? "Normal" : "正常"),
                      !protection_valid ? 0x687780
                      : protection_action || protection_error ? 0xFF4D4F : 0x3DCD58);
-    const auto pd_score = Item(Item(health, "modules"), "pd");
-    const bool pd_valid = cJSON_IsNumber(pd_score) && Item(data, "pd") != nullptr;
+    const auto pd_amplitude = Item(Item(data, "pd"), "B.amplitude_pc");
+    const bool pd_valid = cJSON_IsNumber(pd_amplitude);
     SetOverviewLabel(16, en_ ? "PD" : "局放", 0xA9B9BE);
     SetOverviewLabel(17, !pd_valid ? (en_ ? "Unknown" : "未知")
-                         : pd_score->valuedouble < 100 ? (en_ ? "Alarm" : "告警")
+                          : pd_amplitude->valuedouble > 1000 ? (en_ ? "Alarm" : "告警")
                          : (en_ ? "Normal" : "正常"),
                      !pd_valid ? 0x687780
-                     : pd_score->valuedouble < 100 ? 0xFF4D4F : 0x3DCD58);
+                      : pd_amplitude->valuedouble > 1000 ? 0xFF4D4F : 0x3DCD58);
     SetOverviewLabel(18, en_ ? "ALARMS" : "告警", 0xA9B9BE);
     SetOverviewLabel(19, alarm_count < 0 ? "--" :
                          std::to_string(alarm_count) + (en_ ? "" : " 条"),
@@ -1062,7 +1064,7 @@ void UiView::PartialDischarge(const cJSON* data) {
               nullptr, 0xA9B9BE);
         return;
     }
-    Label(0, 0, 300, en_ ? "PHASE AMPLITUDE / pC" : "三相局放幅值 / pC",
+    Label(0, 0, 300, en_ ? "HIST. 24h AVG / MAX  pC" : "三相局放 历史24h平均/最大  pC",
           nullptr, 0xA9B9BE);
     for (int i = 0; i < 3; ++i) {
         const int x = i * 103;
@@ -1070,25 +1072,26 @@ void UiView::PartialDischarge(const cJSON* data) {
         auto card = lv_obj_create(body_);
         Plain(card);
         lv_obj_set_pos(card, x, 29);
-        lv_obj_set_size(card, 98, 112);
+        lv_obj_set_size(card, 98, 121);
         lv_obj_set_style_radius(card, 5, 0);
         lv_obj_set_style_bg_color(card, lv_color_hex(0x142127), 0);
         lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
         Label(x + 7, 34, 85, phase, &lv_font_montserrat_14, 0xA9B9BE);
         auto value = Label(x + 7, 57, 86,
-                           Value(data, (phase + ".amplitude_pc").c_str()),
+                           Value(data, (phase + ".mean_24h_pc").c_str()),
                            &font_noto_sans_basic_30_4,
-                           cJSON_IsNumber(Item(data, (phase + ".amplitude_pc").c_str()))
+                           cJSON_IsNumber(Item(data, (phase + ".mean_24h_pc").c_str()))
                                ? 0xF4F7F6 : 0x687780);
         lv_label_set_long_mode(value, LV_LABEL_LONG_CLIP);
-        CompactLabel(x + 7, 111, 87,
-              std::string(en_ ? "Noise " : "噪声 ") +
-                  Value(data, (phase + ".noise_pc").c_str()), 0xA9B9BE);
+        CompactLabel(x + 7, 96, 87, en_ ? "24h avg" : "24h 平均", 0xA9B9BE);
+        CompactLabel(x + 7, 115, 87,
+              std::string(en_ ? "Max " : "最大 ") +
+                  Value(data, (phase + ".peak_24h_pc").c_str()), 0xA9B9BE);
     }
     CompactLabel(2, 150, 300,
-          std::string(en_ ? "24h peak / pC  " : "24h 峰值 / pC  ") +
-              Value(data, "A.peak_24h_pc") + "/" + Value(data, "B.peak_24h_pc") +
-              "/" + Value(data, "C.peak_24h_pc"));
+          std::string(en_ ? "Current / pC  " : "当前幅值 / pC  ") +
+              Value(data, "A.amplitude_pc") + "/" + Value(data, "B.amplitude_pc") +
+              "/" + Value(data, "C.amplitude_pc"));
     CompactLabel(2, 174, 300,
           std::string(en_ ? "Rate / Hz  " : "频次 / Hz  ") +
               Value(data, "A.repetition_hz") + "/" + Value(data, "B.repetition_hz") +
@@ -1240,6 +1243,9 @@ void UiView::History(const UiModel& model, const cJSON* data) {
 }
 
 void UiView::Passport(const UiModel& model, const cJSON* result) {
+    CJsonUniquePtr flash_nameplate(cJSON_Parse(kDisplayNameplateJson));
+    const auto fields = Item(flash_nameplate.get(), "fields");
+    const auto device_id = Text(flash_nameplate.get(), "device_id", "--");
     auto small = [this](int x, int y, int width, const char* text, const lv_font_t* font,
                         uint32_t color, int scale, bool right = false) {
         auto label = Label(x, y, width, text, font, color);
@@ -1257,11 +1263,16 @@ void UiView::Passport(const UiModel& model, const cJSON* result) {
     constexpr const char* names_zh[] = {"额定电压", "额定电流", "短路开断电流", "额定频率",
                                         "设备编号"};
     constexpr const char* names_en[] = {"Voltage", "Current", "Breaking", "Frequency", "Device ID"};
-    constexpr const char* values[] = {"12 kV", "1250 A", "31.5 kA", "50 Hz", "PIX-AH01"};
+    const std::string values[] = {
+        Value(Item(fields, "rated_voltage_kv"), "value", " kV", 0),
+        Value(Item(fields, "rated_current_a"), "value", " A", 0),
+        Value(Item(fields, "short_circuit_breaking_current_ka"), "value", " kA"),
+        Value(Item(fields, "rated_frequency_hz"), "value", " Hz", 0),
+        device_id};
     for (int i = 0; i < 5; ++i) {
         const int y = 76 + i * 23;
         small(8, y, 112, en_ ? names_en[i] : names_zh[i], font_, 0xA6BBC2, en_ ? 186 : 146);
-        small(72, y, 78, values[i], &lv_font_montserrat_14, 0xEDF6F8, 190, true);
+        small(72, y, 78, values[i].c_str(), &lv_font_montserrat_14, 0xEDF6F8, 190, true);
     }
     const auto status = Text(result, "status");
     const auto url = model.PassportUrl();
@@ -1361,13 +1372,13 @@ void UiView::Business(Page page, const cJSON* data) {
         PartialDischarge(data);
     } else if (page == Page::PdDetail) {
         Row(0, "",
-            en_ ? "Phase: 24h peak (pC) / rate (Hz)" : "相别：24h峰值(pC) / 频次(Hz)");
+            en_ ? "Phase: hist. 24h avg / max (pC)" : "相别：历史24h平均 / 最大(pC)");
         for (int p = 0; p < 3; ++p) {
             std::string phase(1, "ABC"[p]);
             Row(p + 1, phase,
-                Value(data, (phase + ".peak_24h_pc").c_str()) +
+                Value(data, (phase + ".mean_24h_pc").c_str()) +
                     " / " +
-                    Value(data, (phase + ".repetition_hz").c_str()));
+                    Value(data, (phase + ".peak_24h_pc").c_str()));
             Row(p + 4, phase + (en_ ? " type code" : "类型代码"),
                 Value(data, (phase + ".type").c_str(), "", 0));
         }

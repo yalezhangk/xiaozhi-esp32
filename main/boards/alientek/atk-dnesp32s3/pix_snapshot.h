@@ -13,7 +13,7 @@ constexpr bool ApplyThermalTick(int32_t* values, size_t count, uint32_t seed, ui
     }
     for (uint32_t point = 1; point <= 12; ++point) {
         const int32_t delta =
-            tick == 0 ? 0 : static_cast<int32_t>((tick * 17U + point * 13U + seed) % 7U) - 3;
+            tick == 0 ? 0 : static_cast<int32_t>((tick * 7U + point * 13U + seed) % 17U) - 8;
         const size_t base = (point - 1) * 10;
         const size_t offsets[] = {0, 2, 5};
         for (size_t offset : offsets) {

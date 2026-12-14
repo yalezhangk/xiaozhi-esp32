@@ -12,7 +12,7 @@ from typing import Any, Iterator, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCENES = ("normal", "thermal", "humid", "breaker", "pd", "combined")
+SCENES = ("normal", "thermal")
 MISSING = -2147483648
 HEADER = struct.Struct("<8sHHIqII")
 MAGIC = b"PIXBIN1\0"
@@ -28,7 +28,7 @@ class DemoConfig(StrictModel):
     schema_version: Literal[1]
     dataset_version: str = Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
     generator_version: Literal["1.0.0"]
-    algorithm_version: Literal["demo-model-1"]
+    algorithm_version: Literal["demo-model-1", "demo-model-2", "demo-model-3"]
     device_id: Literal["PIX-AH01"]
     seed: int = Field(strict=True, ge=0, le=2147483647)
     timezone: Literal["Asia/Shanghai"]
@@ -48,9 +48,7 @@ class DemoConfig(StrictModel):
     def validate_window(self) -> DemoConfig:
         start, end = self.history_start, self.history_end
         if tuple(self.scene_ids) != SCENES:
-            raise ValueError(
-                "Exactly six scenes in the schema order are required"
-            )
+            raise ValueError("Only normal and thermal scenes are supported")
         for value in (start, end):
             if value.utcoffset() != timedelta(hours=8):
                 raise ValueError(
@@ -62,9 +60,9 @@ class DemoConfig(StrictModel):
                 value.minute,
                 value.second,
                 value.microsecond,
-            ) != (1, 0, 0, 0, 0):
+            ) != (11, 0, 0, 0, 0):
                 raise ValueError(
-                    "Window boundaries must be local calendar month starts"
+                    "Window boundaries must be the 11th of each local month"
                 )
         if (end.year * 12 + end.month) - (start.year * 12 + start.month) != 6:
             raise ValueError("History must span exactly six calendar months")
@@ -239,6 +237,7 @@ def schemas() -> dict[str, list[Metric]]:
                 metric(f"{p}.amplitude_pc", "pC"),
                 metric(f"{p}.noise_pc", "pC"),
                 metric(f"{p}.repetition_hz", "Hz"),
+                metric(f"{p}.mean_24h_pc", "pC"),
                 metric(f"{p}.peak_24h_pc", "pC"),
                 metric(f"{p}.type", "enum", 1, 0, 1),
             )
@@ -392,11 +391,32 @@ def snapshot(
     )
     values = result["data"]["thermal"]
     for point in range(1, 13):
-        delta = (
-            0 if tick == 0 else (tick * 17 + point * 13 + config.seed) % 7 - 3
-        )
+        delta = 0 if tick == 0 else (tick * 7 + point * 13 + config.seed) % 17 - 8
         for field in ("temperature_c", "rise_k", "deviation_k"):
             key = f"T{point:02d}.{field}"
             if values[key] != MISSING:
                 values[key] += delta
+    environment = result["data"]["environment"]
+    if tick:
+        temperature_delta = (tick * 5 + config.seed) % 17 - 8
+        humidity_delta = (tick * 11 + config.seed) % 17 - 8
+        environment["ambient_c"] += temperature_delta
+        environment["humidity_pct"] += humidity_delta
+        environment["dew_point_c"] += temperature_delta + humidity_delta // 3
+        environment["dew_margin_k"] -= humidity_delta // 3
+        pd = result["data"]["pd"]
+        for index, phase in enumerate("ABC"):
+            amplitude_key = f"{phase}.amplitude_pc"
+            noise_key = f"{phase}.noise_pc"
+            repetition_key = f"{phase}.repetition_hz"
+            if pd[amplitude_key] != MISSING:
+                pd[amplitude_key] += (
+                    tick * 7 + (index + 1) * 13 + config.seed
+                ) % 17 - 8
+                if pd[repetition_key] != MISSING:
+                    pd[repetition_key] = 100 + pd[amplitude_key] // 4
+            if pd[noise_key] != MISSING:
+                pd[noise_key] += (
+                    tick * 5 + (index + 1) * 3 + config.seed
+                ) % 7 - 3
     return result

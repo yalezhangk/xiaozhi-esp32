@@ -43,6 +43,12 @@ bool ParsePage(const std::string& name, Page& page) {
 }
 
 void UiModel::Select(Page selected) {
+    const bool legacy_asset = selected == Page::Asset || selected == Page::AssetRatings ||
+                              selected == Page::AssetSafety || selected == Page::Inventory;
+    if (legacy_asset) {
+        selected = Page::Passport;
+        fixed_passport = true;
+    }
     if (selected == Page::Passport && page != Page::Passport) {
         passport_business_ = PageName(page);
         passport_source_ = Result();
@@ -202,9 +208,16 @@ void UiModel::Accept(const std::string& result, const std::string& display_langu
         else
             selected = Page::Summary;
     }
+    if (selected == Page::Asset || selected == Page::AssetRatings ||
+        selected == Page::AssetSafety || selected == Page::Inventory)
+        selected = Page::Passport;
     Select(selected);
     if (selected == Page::Passport) {
-        fixed_passport = cJSON_IsTrue(Item(root.get(), "ui_fixed"));
+        fixed_passport = cJSON_IsTrue(Item(root.get(), "ui_fixed")) ||
+                         Text(root.get(), "ui_page") == "asset" ||
+                         Text(root.get(), "ui_page") == "asset_ratings" ||
+                         Text(root.get(), "ui_page") == "asset_safety" ||
+                         Text(root.get(), "ui_page") == "inventory";
         passport_source_ = result;
     }
     const auto status = Text(root.get(), "status");
@@ -253,21 +266,18 @@ void UiModel::Accept(const std::string& result, const std::string& display_langu
 }
 
 std::string UiModel::PassportUrl() const {
-    CJsonUniquePtr root(cJSON_Parse(passport_source_.c_str()));
-    if (fixed_passport && (!root || Text(root.get(), "status") != "ok" ||
-                           Text(Item(root.get(), "passport"), "url").empty()))
+    if (fixed_passport)
         return kPassportEntryUrl;
+    CJsonUniquePtr root(cJSON_Parse(passport_source_.c_str()));
     if (!root || Text(root.get(), "status") != "ok")
         return "";
     const auto link = Text(Item(root.get(), "passport"), "url");
     if (link == kPassportEntryUrl)
-        return fixed_passport ? link : "";
+        return "";
     const auto base = link.substr(0, link.find('?'));
     if (!base.starts_with("https://") || base.size() < 10 || base.size() > 180 ||
         base.find_first_of(" \r\n\t<>#") != std::string::npos)
         return "";
-    if (fixed_passport)
-        return base + "?lang=" + language;
     const auto tick = Item(root.get(), "snapshot_id");
     const auto version = Text(root.get(), "dataset_version");
     const auto scene = Text(root.get(), "scene_id");

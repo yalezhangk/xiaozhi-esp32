@@ -16,7 +16,7 @@
 
 | 新页 | 当前可用数据及单位 | 板端查询、刷新和展示规则 | 缺口与处理 |
 |---|---|---|---|
-| 01 首页 | `get_overview`：`health.index/status`、`active_alarm_ids`、`positions.breaker`、`highest_temperature_c/highest_point_id`、`highest_rise_k`、`environment.ambient_c/humidity_pct`、`breaker_life.remaining_pct`、`electrical.protection_active/self_test_ok`、`pd`；另含网络/语音本机状态 | 进入或场景变更时取同一概览快照；健康颜色优先按 `health.status` 与活动告警判定，不只按分数。最高温与最高温升可能是不同测点，分别标识；温升单位 K，温度 °C。AI/Wi-Fi 从设备状态更新，不伪装为 TF 测量 | `get_overview` 有最高温和最高温升，但没有「最高温点的温升」完整字段；若图稿要求同点组合，需一次补查该点或调整文字。缺卡时仅显示备用快照确有的项 |
+| 01 首页 | `get_overview`：`health.index/status`、`active_alarm_ids`、`positions.breaker`、`highest_temperature_c/highest_point_id`、`highest_rise_k`、`environment.ambient_c/humidity_pct`、`breaker_life.remaining_pct`、`electrical.protection_active/self_test_ok`、`pd`；另含网络/语音本机状态 | 进入或场景变更时取同一概览快照；健康指数低于 80 显示红色，80 及以上显示绿色，活动告警数量单独展示。最高温与最高温升可能是不同测点，分别标识；温升单位 K，温度 °C。AI/Wi-Fi 从设备状态更新，不伪装为 TF 测量 | `get_overview` 有最高温和最高温升，但没有「最高温点的温升」完整字段；若图稿要求同点组合，需一次补查该点或调整文字。缺卡时仅显示备用快照确有的项 |
 | 02 12 点测温 | `get_thermal(point=all)`：12 个 `points[]`，每点有 `point_id`、`phase`、`temperature_c`、`rise_k`、`threshold_c`、`online`；顺序 T01–03 母排、T04–06 上触臂、T07–09 下触臂、T10–12 电缆，各为 ABC | 进入时取 12 点一次；矩阵显示温度一位小数。颜色由该点有效性、温度与该点动态阈值/现有告警规则决定，不能用一个固定温度阈值代替。单点语音结果以同页短时聚焦显示温升、阈值和超阈值 K，退出后恢复矩阵 | `point=all` 为控制结果体积，未返回每点 `expected_c` 等完整字段；要显示预期温度须另查该点。无单点详情顶层页 |
 | 03 环境温湿度 | `get_environment`：`ambient_c`、`humidity_pct`、`dew_point_c`、`dew_margin_k`、`condensation_risk`、`online`、`battery_pct`；`get_history(module=environment, metric=ambient_c/humidity_pct)` | 主画面先显示当前温湿度及状态；按需分别取温度/湿度历史，分单位、分刻度标注。查询历史期间保持当前值与加载提示，不能阻塞翻页 | 双曲线需要两次查询或经验证的聚合接口；无数据或超时时不画虚假折线。`condensation_risk` 为 0/1/2 枚举，不是布尔量 |
 | 04 机械特性 | `get_breaker(section=mechanical)`：`closing_time_ms`、`opening_time_ms`、`gap_abc_mm`、`overtravel_abc_mm`、`travel_mm`、`rebound_mm`、`synchronism_ms` 等；`event_id` 指向最近机械事件 | 大数字展示分合闸时间；ABC 矩阵优先显示现有开距、超程。说明这是最近一次机械事件/基线值，不当作每秒实时采样。语音指定旧事件时在同页显示该事件结果 | **无触头压力 N 字段**；不展示示意值。`breaker_life.operations` 是累计机械操作次数，不直接标成「BMM 累计动作次数」；若要用该文案，先确认业务定义一致 |
@@ -94,7 +94,7 @@
 | 场景、包版本、请求代号变化 | 清除旧选择态和冻结结果，丢弃过期查询；首页、活动告警、健康必须来自同一场景和快照 |
 | 历史 `as_of` 或事件 `timestamp` | 按 `Asia/Shanghai` 展示为“数据时间”或“事件时间”；本地包历史截至 2026-11-30 23:45，不得写“今日实时”。“今日新增”若未实现明确定义则不显示 |
 
-九页观众界面不使用“模拟”“模拟数据”“DEMO”及对应英文标签、角标或水印；二维码不可用时只显示具体原因，例如“档案链接未配置”。这是**界面文案规则**，不改变当前包由生成器产生的事实，也不授权将其描述为客户现场实测。工程元数据、数据契约及验收记录保留准确来源；现场演示须另有准确的数据来源说明。铭牌未核准字段保持 `UNVERIFIED`/`PENDING` 语义，品牌、产品参数和 URL 经核准后再作为正式信息呈现。
+九页观众界面不使用“模拟”“模拟数据”“DEMO”及对应英文标签、角标或水印；动态结果二维码不可用时只显示具体原因。这是**界面文案规则**，不改变当前包由生成器产生的事实，也不授权将其描述为客户现场实测。工程元数据、数据契约及验收记录保留准确来源；现场演示须另有准确的数据来源说明。铭牌未核准字段保持 `UNVERIFIED`/`PENDING` 语义；固定档案 URL 已确认，不受参数核准状态影响。
 
 ## 6. 分阶段交付与验证
 
@@ -121,3 +121,9 @@
 后续需求新增独立的待唤醒页，显示“你好，百应”或“我在，请讲”。它不占用上述九个业务页的编号、圆点或翻页顺序。原文中“语音结束留页”已被本次需求替代：进入原生 `Idle` 时取消业务页计时并返回待唤醒页。成功的设备侧 PIX 业务查询显示对应页面 20 秒；仍在语音会话时到期返回首页。普通聊天和语言同步不启动计时。
 
 电子铭牌页的现场反馈显示现有路由与期望不符，用户已要求留待后续专项修复。当前 `get_asset` 保持原有语音返回、留在当前页的行为；显式 `show_page(page=passport)` 仍走现有档案页。`get_report` 也保留当前页面。实机验证状态见 [待唤醒功能验收记录](PIX_STANDBY_ACCEPTANCE.md)。
+
+## 9. 电子铭牌专项调整（2026-12-11）
+
+第 09 页保持现有左侧 PIX 铭牌、右侧固定二维码的布局。额定电压 12 kV、额定电流 1250 A、短路开断电流 31.5 kA、额定频率 50 Hz 和设备编号 PIX-AH01 改由固件 Flash 铭牌数据提供，LCD 与 `get_asset` 共用；TF 包中原有短时耐受电流 25 kA 仍是独立字段。两类电流不得混用。展示值保留 `UNVERIFIED` 来源语义，不冒充已核准的客户铭牌。
+
+`get_asset` 成功后自动打开第 09 页。旧 `asset`、`asset_ratings`、`asset_safety`、`inventory` 路由以及二维码页名统一映射到该页，不再展示旧铭牌/参数画面；其原有查询数据仍可通过 MCP 返回。`get_report` 保留当前页。固定二维码继续使用原地址，不改为未配置的动态结果入口。旧段落描述的是调整前状态，以上规则优先。

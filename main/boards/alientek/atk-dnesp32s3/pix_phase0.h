@@ -24,7 +24,6 @@ public:
     void SetTheme(Theme* theme) override;
     void Navigate(int direction);
     void Home();
-    void DemoControl(bool reset);
 
 private:
     void CancelBusinessTimer();

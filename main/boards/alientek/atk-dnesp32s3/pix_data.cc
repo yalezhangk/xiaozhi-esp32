@@ -2,6 +2,7 @@
 
 #include "pix_generated/pix_fallback.h"
 #include "pix_generated/pix_schema.h"
+#include "pix_nameplate.h"
 #include "pix_passport_url.h"
 #include "pix_snapshot.h"
 
@@ -23,6 +24,33 @@ constexpr int32_t kMissing = INT32_MIN;
 CJsonUniquePtr Object() { return CJsonUniquePtr(cJSON_CreateObject()); }
 CJsonUniquePtr Array() { return CJsonUniquePtr(cJSON_CreateArray()); }
 CJsonUniquePtr Clone(const cJSON* value) { return CJsonUniquePtr(cJSON_Duplicate(value, true)); }
+bool ApplyDisplayNameplate(cJSON* nameplate) {
+    CJsonUniquePtr display(cJSON_Parse(kDisplayNameplateJson));
+    auto fields = const_cast<cJSON*>(Item(nameplate, "fields"));
+    auto display_fields = Item(display.get(), "fields");
+    if (!cJSON_IsObject(nameplate) || !cJSON_IsObject(fields) || !display_fields)
+        return false;
+    auto device_id = cJSON_CreateString(Text(display.get(), "device_id").c_str());
+    if (!device_id)
+        return false;
+    if (!cJSON_ReplaceItemInObjectCaseSensitive(nameplate, "device_id", device_id)) {
+        cJSON_Delete(device_id);
+        return false;
+    }
+    for (const cJSON* field = display_fields->child; field; field = field->next) {
+        auto copy = cJSON_Duplicate(field, true);
+        if (!copy)
+            return false;
+        const bool added = Item(fields, field->string)
+                               ? cJSON_ReplaceItemInObjectCaseSensitive(fields, field->string, copy)
+                               : cJSON_AddItemToObject(fields, field->string, copy);
+        if (!added) {
+            cJSON_Delete(copy);
+            return false;
+        }
+    }
+    return true;
+}
 bool Put(cJSON* root, const char* key, CJsonUniquePtr value) {
     if (!root || !value || !cJSON_AddItemToObject(root, key, value.get()))
         return false;
@@ -125,7 +153,7 @@ int64_t MonthEpoch(int year, int month) {
     unsigned y = static_cast<unsigned>(year - era * 400);
     unsigned day = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5;
     unsigned days = y * 365 + y / 4 - y / 100 + day;
-    return (static_cast<int64_t>(era) * 146097 + days - 719468) * 86400 - 8 * 3600;
+    return (static_cast<int64_t>(era) * 146097 + days - 719468 + 10) * 86400 - 8 * 3600;
 }
 bool Epoch(const std::string& value, int64_t& result) {
     if (value.empty() || value.size() > 10 ||
@@ -290,6 +318,41 @@ CJsonUniquePtr Data::Baseline(const Request& r) {
         return {};
     for (size_t i = 0; i < values.size(); ++i)
         cJSON_SetNumberValue(const_cast<cJSON*>(Item(thermal, k_thermal[i].name)), values[i]);
+    if (r.tick != 0) {
+        auto environment = Item(data, "environment");
+        const int32_t temperature_delta =
+            static_cast<int32_t>((r.tick * 5U + package_.Config().seed) % 17U) - 8;
+        const int32_t humidity_delta =
+            static_cast<int32_t>((r.tick * 11U + package_.Config().seed) % 17U) - 8;
+        const int32_t dew_delta =
+            humidity_delta >= 0 ? humidity_delta / 3 : (humidity_delta - 2) / 3;
+        for (const auto& change : {std::pair{"ambient_c", temperature_delta},
+                                   std::pair{"humidity_pct", humidity_delta},
+                                   std::pair{"dew_point_c", temperature_delta + dew_delta},
+                                   std::pair{"dew_margin_k", -dew_delta}}) {
+            auto field = const_cast<cJSON*>(Item(environment, change.first));
+            cJSON_SetNumberValue(field, field->valuedouble + change.second);
+        }
+        auto pd = Item(data, "pd");
+        for (int index = 0; index < 3; ++index) {
+            const std::string prefix(1, "ABC"[index]);
+            auto amplitude = const_cast<cJSON*>(Item(pd, (prefix + ".amplitude_pc").c_str()));
+            auto noise = const_cast<cJSON*>(Item(pd, (prefix + ".noise_pc").c_str()));
+            auto repetition = const_cast<cJSON*>(Item(pd, (prefix + ".repetition_hz").c_str()));
+            if (amplitude->valuedouble != kMissing) {
+                const int32_t delta = static_cast<int32_t>(
+                    (r.tick * 7U + (index + 1) * 13U + package_.Config().seed) % 17U) - 8;
+                cJSON_SetNumberValue(amplitude, amplitude->valuedouble + delta);
+                if (repetition->valuedouble != kMissing)
+                    cJSON_SetNumberValue(repetition, 100 + amplitude->valueint / 4);
+            }
+            if (noise->valuedouble != kMissing) {
+                const int32_t delta = static_cast<int32_t>(
+                    (r.tick * 5U + (index + 1) * 3U + package_.Config().seed) % 7U) - 3;
+                cJSON_SetNumberValue(noise, noise->valuedouble + delta);
+            }
+        }
+    }
     cJSON_SetNumberValue(const_cast<cJSON*>(Item(baseline.get(), "as_of")),
                          static_cast<double>(epoch + r.tick * 30));
     return baseline;
@@ -362,8 +425,11 @@ CJsonUniquePtr Data::Current(const Request& r, const cJSON* baseline) {
         return result;
     }
     if (IsTool(r, "get_asset")) {
-        if (r.section.empty() || r.section == "nameplate")
-            return package_.Json("config/device_info.json", 8192);
+        if (r.section.empty() || r.section == "nameplate") {
+            auto nameplate = package_.Json("config/device_info.json", 8192);
+            return nameplate && ApplyDisplayNameplate(nameplate.get()) ? std::move(nameplate)
+                                                                    : CJsonUniquePtr{};
+        }
         if (r.section == "solution")
             return package_.Json("config/inventory.json", 8192);
         return Failure("INVALID_SECTION");
@@ -473,7 +539,8 @@ CJsonUniquePtr Data::Current(const Request& r, const cJSON* baseline) {
                 if (phase == r.point[0])
                     continue;
                 for (const char* suffix :
-                     {"amplitude_pc", "noise_pc", "repetition_hz", "peak_24h_pc", "type"}) {
+                     {"amplitude_pc", "noise_pc", "repetition_hz", "mean_24h_pc",
+                      "peak_24h_pc", "type"}) {
                     std::string key = std::string(1, phase) + "." + suffix;
                     cJSON_DeleteItemFromObjectCaseSensitive(values.get(), key.c_str());
                     cJSON_DeleteItemFromObjectCaseSensitive(
@@ -968,6 +1035,9 @@ CJsonUniquePtr Data::Fallback(const Request& r) {
         fallback.get(), "message",
         r.language == "en" ? "Normal FLASH fallback only. Full TF data and history are unavailable."
                            : "当前仅展示 Flash 正常备用快照，完整 TF 数据和历史不可用。");
+    if (IsTool(r, "get_asset") &&
+        !ApplyDisplayNameplate(const_cast<cJSON*>(Item(fallback.get(), "nameplate"))))
+        return {};
     if (IsTool(r, "get_thermal")) {
         std::string selector = r.point.empty() ? "T08" : r.point;
         if (selector == "highest") {

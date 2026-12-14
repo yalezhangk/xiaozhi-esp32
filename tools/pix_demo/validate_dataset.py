@@ -328,11 +328,15 @@ def validate_semantics(
                     "Thermal rate is not K/h",
                 )
         for phase in range(3):
-            peak = max(
-                item[phase * 5]
+            amplitudes = [
+                item[phase * 6]
                 for item in rows["pd"][max(0, index - 95) : index + 1]
+            ]
+            require(
+                pd[phase * 6 + 3] == round(sum(amplitudes) / len(amplitudes)),
+                "24-hour PD mean",
             )
-            require(pd[phase * 5 + 3] == peak, "24-hour PD peak")
+            require(pd[phase * 6 + 4] == max(amplitudes), "24-hour PD peak")
         data = {
             key: dict(
                 zip([field.name for field in fields[key]], rows[key][index])
@@ -372,7 +376,7 @@ def validate_semantics(
             "Daily electrical life/counters differ from opening events",
         )
     conditions = active_conditions(baseline["data"], baseline["mechanical"])
-    require(baseline["health"] == health(conditions), "Health rule mismatch")
+    require(baseline["health"] == health(), "Fixed health display mismatch")
     active = [
         item for item in events["alarm"] if item["data"]["status"] == "active"
     ]
@@ -499,32 +503,6 @@ def validate_reports(
                     },
                     "Report mechanical statistics",
                 )
-        scores = [
-            100
-            - 8
-            * len(
-                {
-                    item["data"]["module"]
-                    for item in events["alarm"]
-                    if item["timestamp"] <= timestamp
-                    and (
-                        item["data"]["recovered_at"] is None
-                        or timestamp < item["data"]["recovered_at"]
-                    )
-                }
-            )
-            for timestamp in range(start, end, 900)
-        ]
-        require(
-            report["health_statistics"]
-            == {
-                "count": len(scores),
-                "sum": sum(scores),
-                "min": min(scores),
-                "max": max(scores),
-            },
-            "Report health statistics",
-        )
 
 
 def validate_pair(tf: Path, web: Path) -> None:
@@ -550,7 +528,7 @@ def validate_pair(tf: Path, web: Path) -> None:
     )
     vectors = read_json(tf / "golden_vectors.json")
     require(
-        len(vectors) == 48, "Expected six scenes x four ticks x two languages"
+        len(vectors) == 16, "Expected two scenes x four ticks x two languages"
     )
     for scene in config.scene_ids:
         LOGGER.info("Validating raw records, statistics and events: %s", scene)
@@ -606,7 +584,7 @@ def validate_pair(tf: Path, web: Path) -> None:
                     len(data["points"]) == item["point_count"], "PRPD samples"
                 )
     LOGGER.info(
-        "PASS: integrity, six scenes, history, aggregates, events, reports and snapshots"
+        "PASS: integrity, normal and thermal scenes, history, aggregates, events, reports and snapshots"
     )
 
 

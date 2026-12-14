@@ -5,7 +5,7 @@
 namespace pix_demo {
 struct MetricDef { const char* name; const char* unit; int scale; int32_t low; int32_t high; };
 struct ModuleDef { const char* name; const MetricDef* fields; size_t count; uint32_t interval; };
-inline constexpr char kSchemaSha256[] = "c9c6187cf9c3ae2420350144eed58d8294a4d777bb8a37ffb1103bbee699d7f8";
+inline constexpr char kSchemaSha256[] = "750833ab2e3fb294acd1dc3ca52da4019bc8b4ca78707ed91bf7e952091814d6";
 inline constexpr char kProtectionFunctionsJson[] = R"pix(["50/51","50N/51N"])pix";
 inline constexpr MetricDef k_thermal[] = {
 {"T01.temperature_c", "°C", 10, -500, 2000},
@@ -162,16 +162,19 @@ inline constexpr MetricDef k_pd[] = {
 {"A.amplitude_pc", "pC", 10, 0, 2000000000},
 {"A.noise_pc", "pC", 10, 0, 2000000000},
 {"A.repetition_hz", "Hz", 10, 0, 2000000000},
+{"A.mean_24h_pc", "pC", 10, 0, 2000000000},
 {"A.peak_24h_pc", "pC", 10, 0, 2000000000},
 {"A.type", "enum", 1, 0, 1},
 {"B.amplitude_pc", "pC", 10, 0, 2000000000},
 {"B.noise_pc", "pC", 10, 0, 2000000000},
 {"B.repetition_hz", "Hz", 10, 0, 2000000000},
+{"B.mean_24h_pc", "pC", 10, 0, 2000000000},
 {"B.peak_24h_pc", "pC", 10, 0, 2000000000},
 {"B.type", "enum", 1, 0, 1},
 {"C.amplitude_pc", "pC", 10, 0, 2000000000},
 {"C.noise_pc", "pC", 10, 0, 2000000000},
 {"C.repetition_hz", "Hz", 10, 0, 2000000000},
+{"C.mean_24h_pc", "pC", 10, 0, 2000000000},
 {"C.peak_24h_pc", "pC", 10, 0, 2000000000},
 {"C.type", "enum", 1, 0, 1},
 };
@@ -187,7 +190,7 @@ inline constexpr ModuleDef kModules[] = {
 {"thermal", k_thermal, 120, 900},
 {"environment", k_environment, 7, 900},
 {"electrical", k_electrical, 18, 900},
-{"pd", k_pd, 15, 900},
+{"pd", k_pd, 18, 900},
 {"breaker_life", k_breaker_life, 6, 86400},
 };
 }  // namespace pix_demo
