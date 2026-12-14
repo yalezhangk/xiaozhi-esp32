@@ -72,7 +72,6 @@ private:
     std::array<lv_obj_t*, 9> page_dots_{};
     const lv_font_t* font_ = nullptr;
     bool en_ = false;
-    std::string alarm_status_;
     Page rendered_page_ = Page::Count;
     std::string rendered_result_;
     std::string rendered_language_;

@@ -361,7 +361,6 @@ void UiView::Hide(bool hidden) {
 
 void UiView::Show(const UiModel& model, const cJSON* result, const lv_font_t* text_font) {
     en_ = model.language == "en";
-    alarm_status_ = Text(result, "ui_status");
     font_ = en_ ? &lv_font_montserrat_14 : text_font;
     lv_obj_set_style_text_font(title_, font_, 0);
     const bool passport = model.page == Page::Passport;
@@ -959,20 +958,24 @@ void UiView::Life(const cJSON* data) {
     }
     constexpr const char* keys[] = {"remaining_rated_breaks", "remaining_full_breaks",
                                     "operations", "short_circuit_breaks", "last_break_current_a"};
-    constexpr const char* zh[] = {"额定剩余开断", "满容量剩余开断", "累计操作次数",
-                                  "短路开断次数", "最近开断电流"};
-    constexpr const char* english[] = {"Rated breaks left", "Full breaks left", "Operations",
-                                       "Short-circuit breaks", "Last break current"};
+    constexpr const char* zh[] = {"额定剩余开断", "满容量剩余开断", "累计操作次数", "短路开断次数",
+                                  "最近开断电流"};
+    constexpr const char* english[] = {"Rated left", "Full left", "Operations", "Short-circuit",
+                                       "Last current"};
     for (int i = 0; i < 5; ++i) {
-        auto label = Label(158, 14 + i * 34, en_ ? 146 : 195,
-                           std::string((en_ ? english : zh)[i]) + "\n" +
-                               Value(data, keys[i], i == 4 ? " A" : "", i == 4 ? 1 : 0),
-                           font_);
-        lv_label_set_long_mode(label, LV_LABEL_LONG_CLIP);
-        if (!en_) {
-            lv_obj_set_style_transform_pivot_x(label, 0, 0);
-            lv_obj_set_style_transform_pivot_y(label, 0, 0);
-            lv_obj_set_style_transform_scale(label, 180, 0);
+        const int y = 17 + i * 34;
+        CompactLabel(157, y, 91, (en_ ? english : zh)[i], 0xA9B9BE);
+        auto value = Label(241, y, 62, Value(data, keys[i], i == 4 ? " A" : "", i == 4 ? 1 : 0),
+                           &lv_font_montserrat_14);
+        lv_label_set_long_mode(value, LV_LABEL_LONG_CLIP);
+        lv_obj_set_style_text_align(value, LV_TEXT_ALIGN_RIGHT, 0);
+        if (i < 4) {
+            auto rule = lv_obj_create(body_);
+            Plain(rule);
+            lv_obj_set_pos(rule, 157, y + 28);
+            lv_obj_set_size(rule, 146, 1);
+            lv_obj_set_style_bg_color(rule, lv_color_hex(0x304343), 0);
+            lv_obj_set_style_bg_opa(rule, LV_OPA_COVER, 0);
         }
     }
 }
@@ -1372,69 +1375,69 @@ void UiView::Business(Page page, const cJSON* data) {
         Row(6, "", en_ ? "Read only / no setting changes" : "只读展示，不修改保护定值");
     } else if (page == Page::Alarms || page == Page::AlarmDetail) {
         auto events = Item(data, "events");
-        auto health = Item(data, "health");
         if (page == Page::Alarms) {
             const int count = cJSON_GetArraySize(events);
-            const int shown = std::min(5, count);
+            const int shown = std::min(2, count);
             const bool more = cJSON_IsNumber(Item(data, "next_cursor"));
-            const bool active_query = alarm_status_ == "active";
-            Row(0, active_query ? (en_ ? "Active alarms" : "活动告警")
-                                : (en_ ? "Returned" : "本批返回"),
-                std::to_string(shown) + (more ? "+" : "") +
-                    (Item(health, "index")
-                         ? (en_ ? "  Health " : "  健康 ") + Value(health, "index", " /100", 0)
-                         : std::string()));
-            std::array<const cJSON*, 5> ordered{};
-            for (int i = 0; i < shown; ++i)
-                ordered[i] = cJSON_GetArrayItem(events, i);
-            for (int i = 0; i < shown; ++i)
-                for (int j = i + 1; j < shown; ++j) {
-                    const auto a = Item(ordered[i], "timestamp");
-                    const auto b = Item(ordered[j], "timestamp");
-                    if ((cJSON_IsNumber(b) ? b->valuedouble : 0) >
-                        (cJSON_IsNumber(a) ? a->valuedouble : 0))
-                        std::swap(ordered[i], ordered[j]);
-                }
-            for (int i = 0; i < shown; ++i) {
-                auto event = ordered[i];
-                auto evidence = Item(event, "data");
+            auto when = [](const cJSON* event) {
                 const auto timestamp = Item(event, "timestamp");
-                std::string when = "--";
-                if (cJSON_IsNumber(timestamp) && timestamp->valuedouble >= 0 &&
-                    timestamp->valuedouble < 4102444800.0) {
-                    const std::time_t epoch =
-                        static_cast<std::time_t>(timestamp->valuedouble + 8 * 3600);
-                    std::tm date{};
+                if (!cJSON_IsNumber(timestamp) || timestamp->valuedouble < 0 ||
+                    timestamp->valuedouble >= 4102444800.0)
+                    return std::string("--");
+                const std::time_t epoch =
+                    static_cast<std::time_t>(timestamp->valuedouble + 8 * 3600);
+                std::tm date{};
 #ifdef _WIN32
-                    gmtime_s(&date, &epoch);
+                gmtime_s(&date, &epoch);
 #else
-                    gmtime_r(&epoch, &date);
+                gmtime_r(&epoch, &date);
 #endif
-                    char text[16];
-                    std::strftime(text, sizeof(text), "%m/%d %H:%M", &date);
-                    when = text;
-                }
+                char text[16];
+                std::strftime(text, sizeof(text), "%m/%d %H:%M", &date);
+                return std::string(text);
+            };
+            Label(2, 2, 155, en_ ? "ACTIVE ALARMS" : "活动告警", nullptr, 0xA9B9BE);
+            auto count_label = Label(177, 2, 126, std::to_string(count) + (more ? "+" : ""),
+                                     &lv_font_montserrat_14, count ? 0xFF8B5C : 0x3DCD58);
+            lv_obj_set_style_text_align(count_label, LV_TEXT_ALIGN_RIGHT, 0);
+            for (int i = 0; i < shown; ++i) {
+                auto event = cJSON_GetArrayItem(events, i);
+                auto evidence = Item(event, "data");
                 const auto severity = Text(evidence, "severity");
-                const auto state = Text(evidence, "status");
-                if (Text(event, "kind") == "maintenance") {
-                    Row(i + 1, en_ ? "Maintenance" : "维护记录",
-                        std::string(state == "completed" ? (en_ ? "Completed " : "已完成 ")
-                                                         : "-- ") + when,
-                        0xA9B9BE);
-                    continue;
-                }
-                Row(i + 1, Text(evidence, "point_id", Text(evidence, "module")),
-                    (severity == "critical" ? (en_ ? "Critical" : "严重")
-                     : severity == "warning" ? (en_ ? "Warning" : "预警") : "--") +
-                        std::string(state == "active" ? (en_ ? " active " : " 活动 ")
-                                    : state == "recovered" ? (en_ ? " cleared " : " 恢复 ")
-                                                           : " -- ") + when,
-                    state == "active" ? 0xB34C22 : 0xA9B9BE);
+                const int y = 27 + i * 38;
+                const auto point = Text(evidence, "point_id", Text(evidence, "module"));
+                CompactLabel(5, y, 165,
+                             point == "T08" ? (en_ ? "Phase B lower contact" : "B相下触臂")
+                                            : point,
+                             0xF4F7F6);
+                CompactLabel(5, y + 19, 164, when(event), 0xA9B9BE);
+                auto badge = CompactLabel(207, y + 5, 95,
+                                          severity == "critical"  ? (en_ ? "Critical" : "严重")
+                                          : severity == "warning" ? (en_ ? "Warning" : "预警")
+                                                                  : "--",
+                                          0xFF8B5C);
+                lv_obj_set_style_text_align(badge, LV_TEXT_ALIGN_RIGHT, 0);
             }
             if (!count)
-                Row(2, "", en_ ? "No matching alarms" : "无符合条件的告警");
-            if (more)
-                Row(6, "", en_ ? "More alarms: ask by voice" : "更多告警请语音查询");
+                CompactLabel(5, 32, 250, en_ ? "No active alarms" : "无活动告警", 0x3DCD58);
+            const int section_y = count ? 112 : 70;
+            Label(2, section_y, 220, en_ ? "RECENT OPERATIONS" : "最近操作事件", nullptr, 0xA9B9BE);
+            auto operations = Item(data, "operation_events");
+            const int operation_count = std::min(2, cJSON_GetArraySize(operations));
+            for (int i = 0; i < operation_count; ++i) {
+                auto operation = cJSON_GetArrayItem(operations, i);
+                const auto action = Text(Item(operation, "data"), "action");
+                const int y = section_y + 26 + i * 26;
+                CompactLabel(5, y, 148,
+                             action == "open"    ? (en_ ? "Breaker open" : "断路器分闸")
+                             : action == "close" ? (en_ ? "Breaker close" : "断路器合闸")
+                                                 : (en_ ? "Breaker event" : "断路器事件"));
+                auto time_label = CompactLabel(179, y, 123, when(operation), 0xA9B9BE);
+                lv_obj_set_style_text_align(time_label, LV_TEXT_ALIGN_RIGHT, 0);
+            }
+            if (!operation_count)
+                CompactLabel(5, section_y + 27, 250, en_ ? "No operation events" : "无操作事件",
+                             0xA9B9BE);
         } else {
             auto event = cJSON_GetArrayItem(events, 0);
             auto evidence = Item(event, "data");
@@ -1442,8 +1445,8 @@ void UiView::Business(Page page, const cJSON* data) {
             Row(1, "", Text(event, "id", "--"));
             if (Text(event, "kind") == "maintenance") {
                 Row(2, en_ ? "Status" : "状态",
-                    Text(evidence, "status") == "completed"
-                        ? (en_ ? "Completed" : "已完成") : "--");
+                    Text(evidence, "status") == "completed" ? (en_ ? "Completed" : "已完成")
+                                                            : "--");
                 return;
             }
             Row(2, Text(evidence, "field"),

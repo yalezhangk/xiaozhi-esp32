@@ -779,6 +779,8 @@ CJsonUniquePtr Data::Events(const Request& r, const std::string& kind) {
     auto result = Object(), items = Array();
     int cursor = 0, next = -1;
     std::vector<CJsonUniquePtr> ordered_alarms;
+    std::vector<CJsonUniquePtr> recent_breaker;
+    const bool recent_operations = kind == "breaker" && r.ui_page == "alarms";
     {
         JsonStream stream(package_.Path(relative), package_.Hooks());
         while (!stream.Finish()) {
@@ -805,6 +807,12 @@ CJsonUniquePtr Data::Events(const Request& r, const std::string& kind) {
                 ordered_alarms.push_back(std::move(value));
                 continue;
             }
+            if (recent_operations) {
+                recent_breaker.push_back(std::move(value));
+                if (recent_breaker.size() > static_cast<size_t>(r.limit))
+                    recent_breaker.erase(recent_breaker.begin());
+                continue;
+            }
             if (cJSON_GetArraySize(items.get()) >= r.limit) {
                 next = current;
                 break;
@@ -816,6 +824,9 @@ CJsonUniquePtr Data::Events(const Request& r, const std::string& kind) {
             return {};
         }
     }
+    if (recent_operations)
+        for (auto it = recent_breaker.rbegin(); it != recent_breaker.rend(); ++it)
+            cJSON_AddItemToArray(items.get(), it->release());
     if (kind == "alarm") {
         std::sort(ordered_alarms.begin(), ordered_alarms.end(),
                   [](const CJsonUniquePtr& left, const CJsonUniquePtr& right) {
@@ -1097,6 +1108,16 @@ std::string Data::Query(const Request& r) {
             if (!baseline)
                 return ErrorResult(r, "FULL_DATA_UNAVAILABLE");
             Put(payload.get(), "health", Clone(Item(baseline.get(), "health")));
+            if (r.ui_page == "alarms") {
+                Request operations_request = r;
+                operations_request.limit = 2;
+                operations_request.cursor = 0;
+                operations_request.event_id.clear();
+                auto operations = Events(operations_request, "breaker");
+                if (!operations || !Text(operations.get(), "_error").empty())
+                    return ErrorResult(r, "EVENT_READ_ERROR");
+                Put(payload.get(), "operation_events", Clone(Item(operations.get(), "events")));
+            }
         }
     } else if (IsTool(r, "get_breaker") && r.section == "events")
         payload = Events(r, r.module.empty() ? "breaker" : r.module);

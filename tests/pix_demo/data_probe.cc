@@ -91,6 +91,7 @@ int main(int argc, char** argv) {
         request.section = Text(input.get(), "section");
         request.event_id = Text(input.get(), "event_id");
         request.status = Text(input.get(), "status");
+        request.ui_page = Text(input.get(), "ui_page");
         request.from_epoch = Text(input.get(), "from_epoch");
         request.to_epoch = Text(input.get(), "to_epoch");
         for (auto pair : {std::pair{"tick", &request.tick},

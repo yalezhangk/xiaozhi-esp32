@@ -29,7 +29,7 @@ try {
         '{"tool":"get_pd","tick":0}',
         '{"tool":"get_protection","tick":0}',
         '{"tool":"get_protection","tick":0}',
-        '{"tool":"get_alarms","section":"overview","status":"active","limit":5,"tick":0}',
+        '{"tool":"get_alarms","section":"overview","status":"active","limit":5,"tick":0,"ui_page":"alarms"}',
         '{"tool":"get_alarms","section":"overview","status":"active","limit":5,"tick":0}',
         '{"tool":"get_asset","section":"nameplate","tick":0}',
         '{"tool":"get_asset","section":"nameplate","tick":0}',
@@ -73,7 +73,7 @@ try {
     Add-Type -AssemblyName System.Drawing
     foreach ($pixLanguage in @('zh-CN','en')) {
         foreach ($pixAlarmPage in @('alarms','alarm_detail')) {
-            $pixAlarm = '{"tool":"get_alarms","section":"overview","status":"active","limit":5,"tick":0,"language":"' + $pixLanguage + '"}' | & ./.tmp/pix_data_probe.exe $pixCardRoot | ConvertFrom-Json
+            $pixAlarm = '{"tool":"get_alarms","section":"overview","status":"active","limit":5,"tick":0,"ui_page":"alarms","language":"' + $pixLanguage + '"}' | & ./.tmp/pix_data_probe.exe $pixCardRoot | ConvertFrom-Json
             if ($pixAlarm.status -ne 'ok') { throw 'Alarm language fixture failed' }
             $pixAlarm | Add-Member -NotePropertyName ui_page -NotePropertyValue $pixAlarmPage
             $pixAlarm | Add-Member -NotePropertyName ui_status -NotePropertyValue active
