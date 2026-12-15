@@ -679,6 +679,24 @@ class BoardDataTests(unittest.TestCase):
             self.probe.query("__language", display="auto")["display"], "zh-CN"
         )
 
+    def test_15b_explicit_language_sync_replaces_previous_speech(self) -> None:
+        self.probe.query(
+            "__language", user="What can you help me with today?", language="en"
+        )
+        self.assertEqual(
+            self.probe.query(
+                "__language", language="zh-CN", display="auto", sync=True
+            ),
+            {"reply": "zh-CN", "display": "zh-CN"},
+        )
+        self.probe.query("__language", display="en")
+        self.assertEqual(
+            self.probe.query(
+                "__language", language="zh-CN", display="auto", sync=True
+            )["display"],
+            "zh-CN",
+        )
+
     def test_16_firmware_history_check_allows_decoder_constant(self) -> None:
         self.assertFalse(
             contains_history_header(b"reader PIXBIN1\0 schema decoder")

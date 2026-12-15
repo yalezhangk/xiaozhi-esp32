@@ -147,12 +147,12 @@ void UiView::Create(lv_obj_t* parent) {
     (void)mic;
     standby_hint_ = label("请说唤醒词", 60, 102, 200, 0xA9B9BE);
     standby_title_ = label("你好，百应", 20, 126, 280, 0xF4F7F6);
-    label("AI 智能运维助手", 45, 176, 230, 0x3DCD58);
+    standby_tagline_ = label("AI 智能运维助手", 45, 176, 230, 0x3DCD58);
     standby_footer_ = label("等待唤醒", 85, 213, 150, 0xA9B9BE);
     lv_obj_add_flag(standby_, LV_OBJ_FLAG_HIDDEN);
 }
 
-void UiView::ShowStandby(bool listening, bool online, const lv_font_t* text_font,
+void UiView::ShowStandby(bool listening, bool online, bool english, const lv_font_t* text_font,
                          const lv_font_t* icon_font) {
     if (!standby_)
         return;
@@ -166,10 +166,15 @@ void UiView::ShowStandby(bool listening, bool online, const lv_font_t* text_font
         if (std::strcmp(lv_label_get_text(label), value) != 0)
             lv_label_set_text(label, value);
     };
-    set_text(standby_status_, online ? "AI 在线" : "AI 离线");
-    set_text(standby_hint_, listening ? "已唤醒" : "请说唤醒词");
-    set_text(standby_title_, listening ? "我在，请讲" : "你好，百应");
-    set_text(standby_footer_, listening ? "正在聆听" : "等待唤醒");
+    set_text(standby_status_, online ? (english ? "ONLINE" : "AI 在线")
+                                     : (english ? "OFFLINE" : "AI 离线"));
+    set_text(standby_hint_, listening ? (english ? "AWAKE" : "已唤醒")
+                                   : (english ? "Say the wake word" : "请说唤醒词"));
+    set_text(standby_title_, listening ? (english ? "I'm here. Go ahead." : "我在，请讲")
+                                    : (english ? "Hello, Baiying" : "你好，百应"));
+    set_text(standby_tagline_, english ? "Smart PIX assistant" : "AI 智能运维助手");
+    set_text(standby_footer_, listening ? (english ? "Listening" : "正在聆听")
+                                     : (english ? "Waiting to wake" : "等待唤醒"));
 }
 
 void UiView::UpdateStandbyFonts(const lv_font_t* text_font, const lv_font_t* icon_font) {

@@ -42,6 +42,7 @@ void PixPhase0Display::SetupUI() {
             view_.Create(lv_screen_active());
             view_.Show(model_, nullptr, current_theme_->GetTextFont()->font());
             view_.ShowStandby(false, Application::GetInstance().IsVoiceServiceConnected(),
+                              model_.language == "en",
                               current_theme_->GetTextFont()->font(),
                               static_cast<LvglTheme*>(current_theme_)->icon_font()->font());
             if (top_bar_)
@@ -137,6 +138,7 @@ void PixPhase0Display::SetStatus(const char* status) {
         else if (state == kDeviceStateIdle && !manual_navigation_ && !model_.loading &&
                  business_deadline_us_.load() == 0)
             view_.ShowStandby(false, Application::GetInstance().IsVoiceServiceConnected(),
+                              model_.language == "en",
                               current_theme_->GetTextFont()->font(),
                               static_cast<LvglTheme*>(current_theme_)->icon_font()->font());
         if (view_.Created())
@@ -192,6 +194,7 @@ void PixPhase0Display::UpdateStatusBar(bool update_all) {
     if (state == kDeviceStateIdle && !manual_navigation_ && !model_.loading &&
         business_deadline_us_.load() == 0)
         view_.ShowStandby(false, Application::GetInstance().IsVoiceServiceConnected(),
+                          model_.language == "en",
                           current_theme_->GetTextFont()->font(),
                           static_cast<LvglTheme*>(current_theme_)->icon_font()->font());
     if (top_bar_)
@@ -267,8 +270,7 @@ void PixPhase0Display::Render(const std::string& result, const std::string& lang
     const auto previous_page = model_.page;
     const auto previous_language = model_.language;
     model_.Accept(result, language);
-    const bool language_refresh = voice_session_active_ && business_deadline_us_.load() != 0 &&
-                                  model_.page == previous_page &&
+    const bool language_refresh = model_.page == previous_page &&
                                   model_.language != previous_language;
     if (manual_navigation_ || ((voice_session_active_ || awaiting_voice_result) &&
                                (business_result || language_refresh))) {
@@ -312,6 +314,7 @@ void PixPhase0Display::ShowStandby(bool listening) {
     if (!lock || !view_.Created())
         return;
     view_.ShowStandby(listening, Application::GetInstance().IsVoiceServiceConnected(),
+                      model_.language == "en",
                       current_theme_->GetTextFont()->font(),
                       static_cast<LvglTheme*>(current_theme_)->icon_font()->font());
     ESP_LOGI("PixUI", "Show standby page: %s", listening ? "listening" : "waiting");

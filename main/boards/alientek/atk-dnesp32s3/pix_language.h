@@ -15,6 +15,7 @@ public:
     bool ObserveReply(const char* text);
     bool ObserveUserSpeech(const char* text);
     bool SetDisplay(const std::string& language);
+    void SyncSpokenToReply();
 
 private:
     std::string reply_ = "zh-CN";

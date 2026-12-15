@@ -181,6 +181,8 @@ int main(int argc, char** argv) {
             auto display = Text(input.get(), "display");
             if (!display.empty())
                 language.SetDisplay(display);
+            if (cJSON_IsTrue(Item(input.get(), "sync")) && display == "auto")
+                language.SyncSpokenToReply();
             auto user = Text(input.get(), "user");
             if (!user.empty())
                 language.ObserveUserSpeech(user.c_str());

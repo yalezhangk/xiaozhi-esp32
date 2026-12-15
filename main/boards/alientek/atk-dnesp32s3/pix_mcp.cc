@@ -545,6 +545,9 @@ std::string Runtime::Control(const std::string& scene, const std::string& action
     auto request = ErrorRequest(scene_, language_.Reply());
     if (!display.empty() && !language_.SetDisplay(display))
         return Data::ErrorResult(request, "INVALID_DISPLAY_LANGUAGE");
+    if (action == "sync_language" && display == "auto" &&
+        (language == "zh-CN" || language == "en"))
+        language_.SyncSpokenToReply();
     if (action == "sync_language" || action == "show_current") {
         if (action == "show_current" && last_ui_.empty())
             return Data::ErrorResult(request, "RESULT_UNAVAILABLE");

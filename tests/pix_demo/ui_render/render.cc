@@ -65,9 +65,10 @@ int main(int argc, char** argv) {
         model.Accept(std::string(pending_bytes.begin(), pending_bytes.end()), argv[4]);
     }
     pix_demo::Page selected;
-    if (!pix_demo::ParsePage(argv[5], selected))
+    const bool standby = std::string(argv[5]) == "standby";
+    if (!standby && !pix_demo::ParsePage(argv[5], selected))
         return 6;
-    if (model.page != selected)
+    if (!standby && model.page != selected)
         model.Select(selected);
     pix_demo::UiView view;
     view.Create(lv_screen_active());
@@ -75,6 +76,9 @@ int main(int argc, char** argv) {
     view.Show(model, payload.get(), &font);
     view.UpdateHeader(kDeviceStateIdle, false, MATERIAL_SYMBOLS_WIFI,
                       &font_material_symbols_20_4, &font);
+    if (standby)
+        view.ShowStandby(false, true, model.language == "en", &font,
+                         &font_material_symbols_20_4);
     lv_refr_now(display);
     // The physical panel is opaque RGB565; BMP's unused alpha byte must also be opaque.
     for (size_t i = 3; i < pixels.size(); i += 4)

@@ -44,6 +44,8 @@ bool Language::SetDisplay(const std::string& language) {
     return true;
 }
 
+void Language::SyncSpokenToReply() { spoken_ = reply_; }
+
 namespace {
 const char* DetectLanguage(const char* text) {
     if (!text)

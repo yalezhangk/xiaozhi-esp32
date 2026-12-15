@@ -14,7 +14,7 @@ public:
     void Create(lv_obj_t* parent);
     void Show(const UiModel& model, const cJSON* result, const lv_font_t* text_font);
     void Hide(bool hidden);
-    void ShowStandby(bool listening, bool online, const lv_font_t* text_font,
+    void ShowStandby(bool listening, bool online, bool english, const lv_font_t* text_font,
                      const lv_font_t* icon_font);
     void UpdateStandbyFonts(const lv_font_t* text_font, const lv_font_t* icon_font);
     void HideStandby();
@@ -49,6 +49,7 @@ private:
     lv_obj_t* standby_status_ = nullptr;
     lv_obj_t* standby_hint_ = nullptr;
     lv_obj_t* standby_title_ = nullptr;
+    lv_obj_t* standby_tagline_ = nullptr;
     lv_obj_t* standby_footer_ = nullptr;
     const lv_font_t* standby_text_font_ = nullptr;
     const lv_font_t* standby_icon_font_ = nullptr;
