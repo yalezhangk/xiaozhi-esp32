@@ -72,6 +72,8 @@ class DemoConfig(StrictModel):
             url = urlsplit(self.web_base_url)
             if (
                 url.scheme != "https"
+                and self.web_base_url
+                != "http://106.15.190.13:8080/nameplate/pix/"
                 or not url.hostname
                 or url.username
                 or url.password

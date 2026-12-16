@@ -1,4 +1,0 @@
-dependencies:
-  idf: ">=6.0.1"
-  espressif/usb: "^1.4.0"
-  espressif/usb_host_uac: "^1.5.1"

@@ -60,6 +60,7 @@ class ContractTests(unittest.TestCase):
             {"history_start": "2026-06-01T00:00:00"},
             {"history_end": "2026-12-01T00:00:00Z"},
             {"web_base_url": "http://example.com"},
+            {"web_base_url": "http://106.15.190.13:8080/nameplate/pix/other"},
             {"web_base_url": "https://user:secret@example.com"},
             {"scene_ids": ["thermal"]},
             {"unexpected": 1},

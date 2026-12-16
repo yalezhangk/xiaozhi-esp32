@@ -2,7 +2,6 @@
 
 #include "pix_generated/pix_fallback.h"
 #include "pix_generated/pix_schema.h"
-#include "pix_nameplate.h"
 #include "pix_passport_url.h"
 #include "pix_snapshot.h"
 
@@ -24,33 +23,6 @@ constexpr int32_t kMissing = INT32_MIN;
 CJsonUniquePtr Object() { return CJsonUniquePtr(cJSON_CreateObject()); }
 CJsonUniquePtr Array() { return CJsonUniquePtr(cJSON_CreateArray()); }
 CJsonUniquePtr Clone(const cJSON* value) { return CJsonUniquePtr(cJSON_Duplicate(value, true)); }
-bool ApplyDisplayNameplate(cJSON* nameplate) {
-    CJsonUniquePtr display(cJSON_Parse(kDisplayNameplateJson));
-    auto fields = const_cast<cJSON*>(Item(nameplate, "fields"));
-    auto display_fields = Item(display.get(), "fields");
-    if (!cJSON_IsObject(nameplate) || !cJSON_IsObject(fields) || !display_fields)
-        return false;
-    auto device_id = cJSON_CreateString(Text(display.get(), "device_id").c_str());
-    if (!device_id)
-        return false;
-    if (!cJSON_ReplaceItemInObjectCaseSensitive(nameplate, "device_id", device_id)) {
-        cJSON_Delete(device_id);
-        return false;
-    }
-    for (const cJSON* field = display_fields->child; field; field = field->next) {
-        auto copy = cJSON_Duplicate(field, true);
-        if (!copy)
-            return false;
-        const bool added = Item(fields, field->string)
-                               ? cJSON_ReplaceItemInObjectCaseSensitive(fields, field->string, copy)
-                               : cJSON_AddItemToObject(fields, field->string, copy);
-        if (!added) {
-            cJSON_Delete(copy);
-            return false;
-        }
-    }
-    return true;
-}
 bool Put(cJSON* root, const char* key, CJsonUniquePtr value) {
     if (!root || !value || !cJSON_AddItemToObject(root, key, value.get()))
         return false;
@@ -362,8 +334,9 @@ void Data::EntryLink(cJSON* result, const Request& r) {
     const auto& url = package_.Config().web_base_url;
     auto link = Object();
     cJSON_AddStringToObject(link.get(), "status",
-                            url.empty() ? "static_entry" : "configured_not_verified");
-    if (url.empty()) {
+                            url.empty() || url == kPassportEntryUrl ? "static_entry"
+                                                                      : "configured_not_verified");
+    if (url.empty() || url == kPassportEntryUrl) {
         cJSON_AddStringToObject(link.get(), "url", kPassportEntryUrl);
     } else {
         std::string full = url + (url.back() == '/' ? "" : "/") +
@@ -422,16 +395,21 @@ CJsonUniquePtr Data::Current(const Request& r, const cJSON* baseline) {
             if (auto definition = Module(module))
                 Put(result.get(), module, Physical(Item(data, module), *definition));
         cJSON_AddBoolToObject(result.get(), "history_available", true);
+        if (r.ui_page == "passport_fixed")
+            Put(result.get(), "nameplate", package_.Json("config/device_info.json", 8192));
         return result;
     }
     if (IsTool(r, "get_asset")) {
         if (r.section.empty() || r.section == "nameplate") {
             auto nameplate = package_.Json("config/device_info.json", 8192);
-            return nameplate && ApplyDisplayNameplate(nameplate.get()) ? std::move(nameplate)
-                                                                    : CJsonUniquePtr{};
+            return nameplate;
         }
-        if (r.section == "solution")
-            return package_.Json("config/inventory.json", 8192);
+        if (r.section == "solution") {
+            auto inventory = package_.Json("config/inventory.json", 8192);
+            if (inventory)
+                Put(inventory.get(), "nameplate", package_.Json("config/device_info.json", 8192));
+            return inventory;
+        }
         return Failure("INVALID_SECTION");
     }
     if (IsTool(r, "get_thermal")) {
@@ -1046,9 +1024,6 @@ CJsonUniquePtr Data::Fallback(const Request& r) {
         fallback.get(), "message",
         r.language == "en" ? "Normal FLASH fallback only. Full TF data and history are unavailable."
                            : "当前仅展示 Flash 正常备用快照，完整 TF 数据和历史不可用。");
-    if (IsTool(r, "get_asset") &&
-        !ApplyDisplayNameplate(const_cast<cJSON*>(Item(fallback.get(), "nameplate"))))
-        return {};
     if (IsTool(r, "get_thermal")) {
         std::string selector = r.point.empty() ? "T08" : r.point;
         if (selector == "highest") {

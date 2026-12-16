@@ -291,11 +291,6 @@ void PixPhase0Display::Open(pix_demo::Page page) {
         return;
     CancelBusinessTimer();
     manual_navigation_ = true;
-    if (page == pix_demo::Page::Passport) {
-        const auto snapshot = model_.Result();
-        runtime_->DisplaySnapshot(snapshot, "passport_fixed");
-        return;
-    }
     model_.Select(page);
     model_.loading = true;
     Draw();

@@ -98,6 +98,10 @@ py -3 -m venv .venv
 3. 在已经导出 ESP-IDF 环境的终端执行：
 
 ```powershell
+./.venv/Scripts/python.exe C:/esp/v6.1/esp-idf/tools/idf.py -p COM11 flash
+```
+
+```powershell
 idf.py -p COM11 flash
 ```
 

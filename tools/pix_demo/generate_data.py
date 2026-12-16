@@ -61,12 +61,12 @@ def inventory() -> dict[str, Any]:
         ("environment", "CL110-Y", "环境监测", "Environmental monitoring"),
         (
             "breaker",
-            "EvoPacT HVX / BM100 / MC110 / VI110",
+            "EvoPacT HVX / BM100",
             "断路器及电寿命",
             "Circuit breaker and electrical life",
         ),
         ("pd", "PD100", "局部放电", "Partial discharge"),
-        ("electrical", "P3/P5", "保护及电气", "Protection and electrical"),
+        ("electrical", "P3", "保护及电气", "Protection and electrical"),
     )
     return {
         "points": points,
@@ -96,6 +96,7 @@ def device_info(config: DemoConfig) -> dict[str, Any]:
         "rated_voltage_kv": 12,
         "rated_current_a": 1250,
         "rated_frequency_hz": 50,
+        "short_circuit_breaking_current_ka": 31.5,
         "short_time_withstand_ka": 25,
         "short_time_duration_s": 3,
         "power_frequency_withstand_kv": 28,

@@ -1,10 +1,14 @@
 # PIX DEMO 阶段 1 数据契约（schema 1）
 
+## 2026-12-15 当前交付说明
+
+当前生成配置为 `pix-demo-20261215-v10`。它保留 v9 的 `normal`/`thermal` 两场景、历史窗口、种子和模拟算法，只更新数字化方案为保护 `P3`、断路器及电寿命 `EvoPacT HVX / BM100`，并把显示铭牌字段并入 `config/device_info.json`。TF 上该文件是唯一的完整业务铭牌源；Flash 备用铭牌由同一生成器生成，供缺卡时使用。`web_base_url` 为用户指定的固定入口 `http://106.15.190.13:8080/nameplate/pix/`，仅此 HTTP 地址获准作为静态入口。旧 v9 版本目录保留以便回退；下面未更新的 v9 命令和阶段记录属于历史说明。
+
 本契约实现四份需求文档的阶段 1，不替代阶段 0 实机门槛。全部数值、算法、产品参数、事件、图谱及结论均为 DEMO；无真实控制能力。正式铭牌/BOM/公开资料尚未提供，`device_info.json` 每个字段均有 `source=DEMO`、`approval_status=UNVERIFIED`，缺项保持 `PENDING`/`null`，批准资料列表为空。
 
 ## 固定输入与可复现命令
 
-输入为 `tools/pix_demo/demo_config.json`。默认版本 `pix-demo-20261211-v9`，种子 `20261208`，算法 `demo-model-3`。历史为北京时间 `[2026-06-11 00:00:00, 2026-12-11 00:00:00)`，183 个日历日，17,568 个 15 分钟时刻/场景。UTC epoch 为文件中的唯一时间编码；展示时采用 `Asia/Shanghai`。最后历史采样时间为 2026-12-10 23:45:00 +08:00。六个月按每月 11 日划分，不能替换成固定 180 天。
+输入为 `tools/pix_demo/demo_config.json`。当前版本 `pix-demo-20261215-v10`，种子 `20261208`，算法 `demo-model-3`。历史为北京时间 `[2026-06-11 00:00:00, 2026-12-11 00:00:00)`，183 个日历日，17,568 个 15 分钟时刻/场景。UTC epoch 为文件中的唯一时间编码；展示时采用 `Asia/Shanghai`。最后历史采样时间为 2026-12-10 23:45:00 +08:00。六个月按每月 11 日划分，不能替换成固定 180 天。
 
 仓库根目录 PowerShell：
 
@@ -129,16 +133,16 @@ delta 单位为 0.1°C，仅同时调整 temperature/rise/deviation，幅度≤0
 
 golden_vectors 含 2 场景 × tick(0,1,42,max_tick) × 两语言，共 16 条。Python 与 JS 比较完整快照；C++ 主机测试同时核对测温、环境和局放的动态字段与固定的 24 小时局放统计。构建及主机测试不等于实机测试。
 
-语言只允许 `zh-CN/en`，切换仅改变 language，不改变数据标识和事实。MCP 语言缺失时的继承逻辑属于阶段 2，本数据算法对非法语言直接拒绝。网页域名未提供，`web_base_url=null`；必须配置批准的 HTTPS 基址后才能生成实际二维码入口。
+语言只允许 `zh-CN/en`，切换仅改变 language，不改变数据标识和事实。MCP 语言缺失时的继承逻辑属于阶段 2，本数据算法对非法语言直接拒绝。固定入口已设为 `http://106.15.190.13:8080/nameplate/pix/`；此地址作为唯一允许的 HTTP 静态档案入口。
 
 ## 复验
 
 ```powershell
 . ./tools/pix_demo/enter_build_env.ps1
-& ./.venv/Scripts/python.exe tools/pix_demo/validate_dataset.py --tf dist/pix_demo_tf/pix_demo/versions/pix-demo-20261208-v1 --web dist/pix_demo_web/versions/pix-demo-20261208-v1
+& ./.venv/Scripts/python.exe tools/pix_demo/validate_dataset.py --tf dist/pix_demo_tf/pix_demo/versions/pix-demo-20261215-v10 --web dist/pix_demo_web/versions/pix-demo-20261215-v10
 & ./.venv/Scripts/python.exe -m unittest discover -s tests/pix_demo -v
-& ./.venv/Scripts/python.exe tools/pix_demo/check_cpp_vectors.py dist/pix_demo_tf/pix_demo/versions/pix-demo-20261208-v1
-node tests/pix_demo/check_snapshots.mjs dist/pix_demo_tf/pix_demo/versions/pix-demo-20261208-v1
+& ./.venv/Scripts/python.exe tools/pix_demo/check_cpp_vectors.py dist/pix_demo_tf/pix_demo/versions/pix-demo-20261215-v10
+node tests/pix_demo/check_snapshots.mjs dist/pix_demo_tf/pix_demo/versions/pix-demo-20261215-v10
 & ./.venv/Scripts/python.exe tools/pix_demo/check_firmware.py --app build/xiaozhi.bin --fallback dist/pix_demo_firmware/fallback.json --output .tmp/pix-firmware-resource-check.json
 ```
 

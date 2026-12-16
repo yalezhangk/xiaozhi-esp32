@@ -1,5 +1,7 @@
 # PIX 版本化数据包交付、更新及回滚
 
+当前待写入版本为 `pix-demo-20261215-v10`，由 v9 的两场景数值生成，仅更新模块方案、统一铭牌及固定网页入口。本地包位于 `dist/pix_demo_tf/pix_demo/versions/pix-demo-20261215-v10`，对应固件备用快照已生成；实卡尚未复制或切换。2026-12-15 检查固定入口时，线上网页仍引用 `pix-demo-20261211-v9`，因此启用新版本前还需发布对应的 v10 Web 包并再次核对。不能仅凭 `--ecs-confirmed` 参数推断线上已更新。
+
 已在电脑临时目录验证复制/切换/回滚，同源 C++ 的 schema 1 CURRENT 读取及失败回退已实现并通过主机测试；没有写入真实 TF 卡、烧录或发布 ECS。若板上仍是旧固件，它只读取 `/sdcard/pix_demo/phase0/t08.json`，不会自动获得新能力。实际使用须先完成授权烧录和实机验收。
 
 ## 交付前校验
@@ -15,7 +17,7 @@
 用 `package_tools.py install` 把已校验版本复制到用户明确指定的 `pix_demo` 根目录。该工具不格式化、不挂载、不清理，不覆盖已有版本，也不生成 CURRENT。以下是**本地主机演练**，不是实卡操作：
 
 ```powershell
-& ./.venv/Scripts/python.exe tools/pix_demo/package_tools.py install --source dist/pix_demo_tf/pix_demo/versions/pix-demo-20261208-v1 --pix-root .tmp/pix-card/pix_demo
+& ./.venv/Scripts/python.exe tools/pix_demo/package_tools.py install --source dist/pix_demo_tf/pix_demo/versions/pix-demo-20261215-v10 --pix-root .tmp/pix-card/pix_demo
 ```
 
 实卡交付时，将 `--pix-root` 换成核实后的实际卡中 `pix_demo` 目录；不要把命令直接指向未经确认的盘符。保留 `phase0/`、卡内其他文件及至少一个已验证旧版本，准备同版本备用卡。复制后再次校验 manifest，安全弹出，断电状态装卡。
@@ -25,7 +27,7 @@
 阶段 2 固件具备 schema 1 读取能力后，先确认 ECS 同版本已部署且可访问，再启用数据版本。`select` 必须提供同版本本地 Web 包并显式给出 `--ecs-confirmed`；此参数表示操作者已人工确认，工具不联系服务器、不验证实际公网部署。
 
 ```powershell
-& ./.venv/Scripts/python.exe tools/pix_demo/package_tools.py select --pix-root .tmp/pix-card/pix_demo --version pix-demo-20261208-v1 --web dist/pix_demo_web/versions/pix-demo-20261208-v1 --ecs-confirmed
+& ./.venv/Scripts/python.exe tools/pix_demo/package_tools.py select --pix-root .tmp/pix-card/pix_demo --version pix-demo-20261215-v10 --web dist/pix_demo_web/versions/pix-demo-20261215-v10 --ecs-confirmed
 ```
 
 工具验证两个包的配置、来源和共享文件哈希后，用独立 `CURRENT.pending` 写入 UTF-8/ASCII 版本号及换行，再替换 `CURRENT`。已有 pending 会拒绝继续，防止忽略一次中断操作。保留旧版后，对旧版本执行相同 select 命令即为回滚；Web 需保留旧版本，旧二维码才能继续使用。

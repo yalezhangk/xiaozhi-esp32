@@ -1,6 +1,5 @@
 #include "pix_ui.h"
 
-#include "pix_nameplate.h"
 #include "qrcodegen.h"
 #include "src/misc/cache/instance/lv_image_cache.h"
 
@@ -1229,9 +1228,12 @@ void UiView::History(const UiModel& model, const cJSON* data) {
 }
 
 void UiView::Passport(const UiModel& model, const cJSON* result) {
-    CJsonUniquePtr flash_nameplate(cJSON_Parse(kDisplayNameplateJson));
-    const auto fields = Item(flash_nameplate.get(), "fields");
-    const auto device_id = Text(flash_nameplate.get(), "device_id", "--");
+    const auto data = Item(result, "data");
+    const auto nameplate = Item(data, "nameplate") ? Item(data, "nameplate")
+                           : Item(data, "fields")  ? data
+                                                    : Item(result, "nameplate");
+    const auto fields = Item(nameplate, "fields");
+    const auto device_id = Text(nameplate, "device_id", "--");
     auto small = [this](int x, int y, int width, const char* text, const lv_font_t* font,
                         uint32_t color, int scale, bool right = false) {
         auto label = Label(x, y, width, text, font, color);

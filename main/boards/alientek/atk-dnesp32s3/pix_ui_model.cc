@@ -275,7 +275,8 @@ std::string UiModel::PassportUrl() const {
     if (link == kPassportEntryUrl)
         return "";
     const auto base = link.substr(0, link.find('?'));
-    if (!base.starts_with("https://") || base.size() < 10 || base.size() > 180 ||
+    if ((!base.starts_with("https://") && base != kPassportEntryUrl) || base.size() < 10 ||
+        base.size() > 180 ||
         base.find_first_of(" \r\n\t<>#") != std::string::npos)
         return "";
     const auto tick = Item(root.get(), "snapshot_id");

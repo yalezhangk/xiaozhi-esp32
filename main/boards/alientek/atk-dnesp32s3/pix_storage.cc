@@ -505,7 +505,9 @@ bool Package::Open(bool verify_all) {
     settings_.default_scene = Text(config.get(), "default_scene");
     settings_.web_base_url = Text(config.get(), "web_base_url");
     if (!settings_.web_base_url.empty() &&
-        (settings_.web_base_url.find("https://") != 0 || settings_.web_base_url.size() > 256 ||
+        ((settings_.web_base_url.find("https://") != 0 &&
+          settings_.web_base_url != "http://106.15.190.13:8080/nameplate/pix/") ||
+         settings_.web_base_url.size() > 256 ||
          settings_.web_base_url.find_first_of("@?#\r\n\t ") != std::string::npos))
         return false;
     ready_ = true;

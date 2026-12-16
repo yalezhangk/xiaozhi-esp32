@@ -475,7 +475,17 @@ class BoardDataTests(unittest.TestCase):
         self.assertEqual(fields["rated_frequency_hz"]["value"], 50)
         self.assertEqual(fields["short_time_withstand_ka"]["value"], 25)
         self.assertEqual(fields["short_circuit_breaking_current_ka"]["source"],
-                         "FLASH_NAMEPLATE")
+                         "DEMO")
+        passport = self.probe.query("get_overview", ui_page="passport_fixed")
+        self.assertEqual(passport["data"]["nameplate"]["fields"], fields)
+        self.assertEqual(passport["passport"]["url"],
+                         "http://106.15.190.13:8080/nameplate/pix/")
+        solution = self.probe.query("get_asset", section="solution")["data"]
+        self.assertEqual(solution["nameplate"]["fields"], fields)
+        modules = solution["modules"]
+        models = {item["id"]: item["suggested_model"] for item in modules}
+        self.assertEqual(models["electrical"], "P3")
+        self.assertEqual(models["breaker"], "EvoPacT HVX / BM100")
 
     def test_09_invalid_inputs(self) -> None:
         cases = [
