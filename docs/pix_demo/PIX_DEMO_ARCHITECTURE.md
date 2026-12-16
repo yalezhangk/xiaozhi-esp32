@@ -47,8 +47,7 @@ Windows Python 生成器 → 版本化数据源 → TF数据包 + Web完整数�
     build_tf_package.py         # TF数据包与校验清单
   dist/pix_demo_tf/              # TF部署产物，不链接进固件
   pix_demo_web/                 # 网站源码/静态产物按实际约定拆分
-  docs/pix_demo/                # PRD、架构、实施、验收及操作文档
-    BASELINE.md                 # 实际工程与双语/TF验证记录
+  docs/pix_demo/                # PRD、架构、数据、验收及操作文档
     PIX_AGENT_PROMPT.md         # 可复现智能体角色与语言规则
   tests/pix_demo/               # 数据、契约、固件、网页、集成测试
 ```

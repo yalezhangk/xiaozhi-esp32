@@ -15,6 +15,7 @@ using FileChunk = std::function<bool(const unsigned char*, size_t)>;
 
 struct IoHooks {
     std::function<bool()> cooperate;
+    std::function<int64_t()> now_epoch;
     std::function<bool(const std::string&, uint64_t, const std::string&, const FileChunk&)>
         verify_hash;
 };

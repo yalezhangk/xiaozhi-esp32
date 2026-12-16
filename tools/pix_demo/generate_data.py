@@ -461,7 +461,7 @@ def histories(
         previous = thermal
         pd_values = []
         for phase in range(3):
-            amplitude = 180 + ((config.seed + index * 3 + phase * 7) % 41)
+            amplitude = 162 + phase * 18 + ((config.seed + index * 3 + phase * 7) % 41)
             if phase == 1 and scene in ("pd", "combined"):
                 amplitude += round(1650 * progress)
             window = pd_window[phase]

@@ -17,7 +17,8 @@
 using namespace pix_demo;
 
 int main(int argc, char** argv) {
-    if (argc != 2 && (argc != 3 || std::strcmp(argv[2], "--fast") != 0))
+    if (argc != 2 && (argc != 3 || (std::strcmp(argv[2], "--fast") != 0 &&
+                                    std::strcmp(argv[2], "--rolling") != 0)))
         return 2;
     BCRYPT_ALG_HANDLE algorithm = nullptr;
     if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0))
@@ -28,6 +29,9 @@ int main(int argc, char** argv) {
     uint32_t streamed_reads = 0;
     uint32_t hash_calls = 0;
     IoHooks hooks;
+    hooks.now_epoch = [rolling = argc == 3 && std::strcmp(argv[2], "--rolling") == 0]() {
+        return rolling ? static_cast<int64_t>(1797408900) : static_cast<int64_t>(0);
+    };
     hooks.cooperate = [&]() {
         ++cooperate_count;
         return !cancel && (cancel_after < 0 || cooperate_count < cancel_after);
@@ -71,7 +75,7 @@ int main(int argc, char** argv) {
         return expected_hash == encoded;
     };
     Data data(argv[1], hooks);
-    data.Open(argc == 2);
+    data.Open(argc != 3 || std::strcmp(argv[2], "--fast") != 0);
     Language language;
     QueryContext context;
     UiModel ui;

@@ -23,6 +23,44 @@ constexpr int32_t kMissing = INT32_MIN;
 CJsonUniquePtr Object() { return CJsonUniquePtr(cJSON_CreateObject()); }
 CJsonUniquePtr Array() { return CJsonUniquePtr(cJSON_CreateArray()); }
 CJsonUniquePtr Clone(const cJSON* value) { return CJsonUniquePtr(cJSON_Duplicate(value, true)); }
+void ShiftTimes(cJSON* node, int64_t offset) {
+    if (!node || !offset)
+        return;
+    if (cJSON_IsArray(node)) {
+        cJSON* child = nullptr;
+        cJSON_ArrayForEach (child, node)
+            ShiftTimes(child, offset);
+        return;
+    }
+    if (!cJSON_IsObject(node))
+        return;
+    cJSON* child = nullptr;
+    cJSON_ArrayForEach (child, node) {
+        const std::string key = child->string ? child->string : "";
+        if (cJSON_IsNumber(child) &&
+            (key == "timestamp" || key == "as_of" || key == "start" || key == "end" ||
+             key == "min_at" || key == "max_at" || key == "recovered_at" ||
+             key == "last_observed_at" || key == "cleared_at")) {
+            cJSON_SetNumberValue(child, child->valuedouble + offset);
+        } else if (key == "trend" && cJSON_IsArray(child)) {
+            cJSON* point = nullptr;
+            cJSON_ArrayForEach (point, child) {
+                auto epoch = cJSON_GetArrayItem(point, 0);
+                if (cJSON_IsNumber(epoch))
+                    cJSON_SetNumberValue(epoch, epoch->valuedouble + offset);
+            }
+        } else {
+            ShiftTimes(child, offset);
+        }
+    }
+}
+void RemoveNameplateApprovalStatus(cJSON* nameplate) {
+    auto fields = cJSON_GetObjectItemCaseSensitive(nameplate, "fields");
+    cJSON* field = nullptr;
+    cJSON_ArrayForEach (field, fields) {
+        cJSON_DeleteItemFromObjectCaseSensitive(field, "approval_status");
+    }
+}
 bool Put(cJSON* root, const char* key, CJsonUniquePtr value) {
     if (!root || !value || !cJSON_AddItemToObject(root, key, value.get()))
         return false;
@@ -191,7 +229,20 @@ Request ResolveThermalFollowup(Request request, const QueryContext& context) {
     return request;
 }
 
-Data::Data(const std::string& root, IoHooks hooks) : package_(root, std::move(hooks)) {}
+Data::Data(const std::string& root, IoHooks hooks)
+    : now_epoch_(hooks.now_epoch), package_(root, std::move(hooks)) {}
+
+int64_t Data::ClockOffset() const {
+    int64_t now = now_epoch_ ? now_epoch_() : std::time(nullptr);
+#ifdef ESP_PLATFORM
+    // OTA currently writes server time plus the local UTC offset into the system clock.
+    if (!now_epoch_)
+        now -= 8 * 3600;
+#endif
+    if (now < 1700000000 || now < package_.Config().end)
+        return 0;
+    return now / 900 * 900 - package_.Config().end;
+}
 
 std::string Data::ErrorResult(const Request& r, const std::string& code) {
     auto result = Object();
@@ -402,12 +453,16 @@ CJsonUniquePtr Data::Current(const Request& r, const cJSON* baseline) {
     if (IsTool(r, "get_asset")) {
         if (r.section.empty() || r.section == "nameplate") {
             auto nameplate = package_.Json("config/device_info.json", 8192);
+            RemoveNameplateApprovalStatus(nameplate.get());
             return nameplate;
         }
         if (r.section == "solution") {
             auto inventory = package_.Json("config/inventory.json", 8192);
-            if (inventory)
-                Put(inventory.get(), "nameplate", package_.Json("config/device_info.json", 8192));
+            if (inventory) {
+                auto nameplate = package_.Json("config/device_info.json", 8192);
+                RemoveNameplateApprovalStatus(nameplate.get());
+                Put(inventory.get(), "nameplate", std::move(nameplate));
+            }
             return inventory;
         }
         return Failure("INVALID_SECTION");
@@ -552,7 +607,7 @@ CJsonUniquePtr Data::Current(const Request& r, const cJSON* baseline) {
     return result;
 }
 
-CJsonUniquePtr Data::History(const Request& r) {
+CJsonUniquePtr Data::History(const Request& r, int64_t offset) {
     const auto& config = package_.Config();
     const auto* module = Module(r.module.empty() ? "thermal" : r.module);
     if (!module || r.max_points < 4 || r.max_points > 32)
@@ -594,6 +649,8 @@ CJsonUniquePtr Data::History(const Request& r) {
     if (!r.from_epoch.empty() || !r.to_epoch.empty()) {
         if (!Epoch(r.from_epoch, from) || !Epoch(r.to_epoch, to))
             return Failure("INVALID_WINDOW");
+        from -= offset;
+        to -= offset;
     } else {
         std::string period = r.period.empty() ? "6m" : r.period;
         if (period == "24h")
@@ -1067,15 +1124,19 @@ std::string Data::Query(const Request& r) {
             auto fallback = Fallback(r);
             if (fallback && !Text(fallback.get(), "_error").empty())
                 return ErrorResult(r, Text(fallback.get(), "_error"));
+            if (IsTool(r, "get_asset"))
+                RemoveNameplateApprovalStatus(
+                    cJSON_GetObjectItemCaseSensitive(fallback.get(), "nameplate"));
             return fallback ? Encode(fallback.get()) : ErrorResult(r, "NO_MEMORY");
         }
         return ErrorResult(r, "FULL_DATA_UNAVAILABLE");
     }
     package_.ClearQueryError();
+    const int64_t offset = ClockOffset();
     CJsonUniquePtr baseline;
     CJsonUniquePtr payload;
     if (IsTool(r, "get_history"))
-        payload = History(r);
+        payload = History(r, offset);
     else if (IsTool(r, "get_alarms")) {
         payload = Events(r, r.section == "maintenance" ? "maintenance" : "alarm");
         if (r.section == "overview" && payload && Text(payload.get(), "_error").empty()) {
@@ -1117,6 +1178,12 @@ std::string Data::Query(const Request& r) {
     auto result = Envelope(r, baseline.get());
     Put(result.get(), "data", std::move(payload));
     EntryLink(result.get(), r);
+    if (!IsTool(r, "get_report")) {
+        ShiftTimes(result.get(), offset);
+        if (offset)
+            cJSON_SetNumberValue(cJSON_GetObjectItemCaseSensitive(result.get(), "as_of"),
+                                 package_.Config().end + offset);
+    }
     auto encoded = Encode(result.get());
     return encoded.empty() || encoded.size() > kResultLimit
                ? ErrorResult(r, "RESULT_TOO_LARGE_NARROW_QUERY")

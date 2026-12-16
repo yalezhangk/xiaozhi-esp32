@@ -364,6 +364,7 @@ void UiView::Hide(bool hidden) {
 }
 
 void UiView::Show(const UiModel& model, const cJSON* result, const lv_font_t* text_font) {
+    HideStandby();
     en_ = model.language == "en";
     font_ = en_ ? &lv_font_montserrat_14 : text_font;
     lv_obj_set_style_text_font(title_, font_, 0);
@@ -1387,7 +1388,11 @@ void UiView::Business(Page page, const cJSON* data) {
             const int shown = std::min(2, count);
             const bool more = cJSON_IsNumber(Item(data, "next_cursor"));
             auto when = [](const cJSON* event) {
-                const auto timestamp = Item(event, "timestamp");
+                const auto details = Item(event, "data");
+                const auto timestamp =
+                    Text(details, "status") == "active"      ? Item(details, "last_observed_at")
+                    : Text(details, "status") == "recovered" ? Item(details, "recovered_at")
+                                                             : Item(event, "timestamp");
                 if (!cJSON_IsNumber(timestamp) || timestamp->valuedouble < 0 ||
                     timestamp->valuedouble >= 4102444800.0)
                     return std::string("--");
@@ -1403,7 +1408,7 @@ void UiView::Business(Page page, const cJSON* data) {
                 std::strftime(text, sizeof(text), "%m/%d %H:%M", &date);
                 return std::string(text);
             };
-            Label(2, 2, 155, en_ ? "ACTIVE ALARMS" : "活动告警", nullptr, 0xA9B9BE);
+            Label(2, 2, 155, en_ ? "ALARM RECORDS" : "告警记录", nullptr, 0xA9B9BE);
             auto count_label = Label(177, 2, 126, std::to_string(count) + (more ? "+" : ""),
                                      &lv_font_montserrat_14, count ? 0xFF8B5C : 0x3DCD58);
             lv_obj_set_style_text_align(count_label, LV_TEXT_ALIGN_RIGHT, 0);
@@ -1411,22 +1416,23 @@ void UiView::Business(Page page, const cJSON* data) {
                 auto event = cJSON_GetArrayItem(events, i);
                 auto evidence = Item(event, "data");
                 const auto severity = Text(evidence, "severity");
+                const bool recovered = Text(evidence, "status") == "recovered";
                 const int y = 27 + i * 38;
                 const auto point = Text(evidence, "point_id", Text(evidence, "module"));
                 CompactLabel(5, y, 165,
-                             point == "T08" ? (en_ ? "Phase B lower contact" : "B相下触臂")
-                                            : point,
+                             point == "T08" ? (en_ ? "Phase B lower contact" : "B相下触臂") : point,
                              0xF4F7F6);
                 CompactLabel(5, y + 19, 164, when(event), 0xA9B9BE);
                 auto badge = CompactLabel(207, y + 5, 95,
-                                          severity == "critical"  ? (en_ ? "Critical" : "严重")
-                                          : severity == "warning" ? (en_ ? "Warning" : "预警")
-                                                                  : "--",
-                                          0xFF8B5C);
+                                          recovered                ? (en_ ? "Recovered" : "已恢复")
+                                          : severity == "critical" ? (en_ ? "Critical" : "严重")
+                                          : severity == "warning"  ? (en_ ? "Warning" : "预警")
+                                                                   : "--",
+                                          recovered ? 0xA9B9BE : 0xFF8B5C);
                 lv_obj_set_style_text_align(badge, LV_TEXT_ALIGN_RIGHT, 0);
             }
             if (!count)
-                CompactLabel(5, 32, 250, en_ ? "No active alarms" : "无活动告警", 0x3DCD58);
+                CompactLabel(5, 32, 250, en_ ? "No alarm records" : "无告警记录", 0x3DCD58);
             const int section_y = count ? 112 : 70;
             Label(2, section_y, 220, en_ ? "RECENT OPERATIONS" : "最近操作事件", nullptr, 0xA9B9BE);
             auto operations = Item(data, "operation_events");

@@ -167,6 +167,14 @@ class ContractTests(unittest.TestCase):
     def test_snapshot_identity_language_missing_and_bounds(self) -> None:
         baseline = read_json(DATA / "scenarios/normal/baseline.json")
         original = copy.deepcopy(baseline)
+        pd = baseline["data"]["pd"]
+        for suffix in ("mean_24h_pc", "peak_24h_pc"):
+            self.assertEqual(
+                len({pd[f"{phase}.{suffix}"] for phase in "ABC"}), 3
+            )
+        for phase in "ABC":
+            self.assertLess(pd[f"{phase}.mean_24h_pc"],
+                            pd[f"{phase}.peak_24h_pc"])
         zh = snapshot(baseline, CONFIG, 42, "zh-CN")
         en = snapshot(baseline, CONFIG, 42, "en")
         zh.pop("language")

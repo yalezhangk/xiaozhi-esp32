@@ -46,11 +46,13 @@ private:
     CJsonUniquePtr Envelope(const Request& request, const cJSON* baseline);
     CJsonUniquePtr Baseline(const Request& request);
     CJsonUniquePtr Current(const Request& request, const cJSON* baseline);
-    CJsonUniquePtr History(const Request& request);
+    CJsonUniquePtr History(const Request& request, int64_t offset);
     CJsonUniquePtr Events(const Request& request, const std::string& kind);
     CJsonUniquePtr Report(const Request& request);
     CJsonUniquePtr Fallback(const Request& request);
     void EntryLink(cJSON* result, const Request& request);
+    int64_t ClockOffset() const;
+    std::function<int64_t()> now_epoch_;
     Package package_;
 };
 

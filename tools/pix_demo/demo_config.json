@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "dataset_version": "pix-demo-20261215-v10",
+  "dataset_version": "pix-demo-20261216-v11",
   "generator_version": "1.0.0",
-  "algorithm_version": "demo-model-3",
+  "algorithm_version": "demo-model-4",
   "device_id": "PIX-AH01",
   "seed": 20261208,
   "timezone": "Asia/Shanghai",

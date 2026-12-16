@@ -64,15 +64,24 @@ int main(int argc, char** argv) {
             return 8;
         model.Accept(std::string(pending_bytes.begin(), pending_bytes.end()), argv[4]);
     }
+    std::string page_name(argv[5]);
+    const bool after_standby = page_name.ends_with("-after-standby");
+    if (after_standby)
+        page_name.resize(page_name.size() - std::string("-after-standby").size());
     pix_demo::Page selected;
-    const bool standby = std::string(argv[5]) == "standby";
-    if (!standby && !pix_demo::ParsePage(argv[5], selected))
+    const bool standby = page_name == "standby";
+    if (!standby && !pix_demo::ParsePage(page_name, selected))
         return 6;
     if (!standby && model.page != selected)
         model.Select(selected);
     pix_demo::UiView view;
     view.Create(lv_screen_active());
     CJsonUniquePtr payload(cJSON_Parse(model.Result().c_str()));
+    if (after_standby) {
+        view.ShowStandby(false, true, model.language == "en", &font,
+                         &font_material_symbols_20_4);
+        lv_refr_now(display);
+    }
     view.Show(model, payload.get(), &font);
     view.UpdateHeader(kDeviceStateIdle, false, MATERIAL_SYMBOLS_WIFI,
                       &font_material_symbols_20_4, &font);

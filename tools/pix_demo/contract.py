@@ -28,7 +28,7 @@ class DemoConfig(StrictModel):
     schema_version: Literal[1]
     dataset_version: str = Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
     generator_version: Literal["1.0.0"]
-    algorithm_version: Literal["demo-model-1", "demo-model-2", "demo-model-3"]
+    algorithm_version: Literal["demo-model-1", "demo-model-2", "demo-model-3", "demo-model-4"]
     device_id: Literal["PIX-AH01"]
     seed: int = Field(strict=True, ge=0, le=2147483647)
     timezone: Literal["Asia/Shanghai"]

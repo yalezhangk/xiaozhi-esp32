@@ -41,13 +41,15 @@ PROBE = Path(
 
 
 class Probe:
-    def __init__(self, root: Path, fast: bool = False) -> None:
+    def __init__(self, root: Path, fast: bool = False,
+                 rolling: bool = False) -> None:
         self.calls = 0
         self.max_raw_bytes = 0
         self.max_wrapped_bytes = 0
         self.timings: dict[str, float] = {}
         self.process = subprocess.Popen(
-            [str(PROBE), str(root), *(["--fast"] if fast else [])],
+            [str(PROBE), str(root),
+             *(["--fast"] if fast else ["--rolling"] if rolling else [])],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -397,6 +399,43 @@ class BoardDataTests(unittest.TestCase):
         ]
         self.assertEqual(order, sorted(order))
 
+    def test_rolling_time_matches_history_and_alarm_events(self) -> None:
+        rolling = Probe(self.card, rolling=True)
+        try:
+            offset = (1797408900 // 900 * 900) - CONFIG.end
+            fixed_history = self.probe.query(
+                "get_history", module="environment", period="24h"
+            )["data"]
+            history = rolling.query(
+                "get_history", module="environment", period="24h"
+            )["data"]
+            self.assertEqual(history["end"], 1797408900)
+            self.assertEqual(history["start"], 1797408900 - 86400)
+            self.assertEqual(history["series"][0]["mean"],
+                             fixed_history["series"][0]["mean"])
+            self.assertEqual(history["series"][0]["trend"][0][0],
+                             fixed_history["series"][0]["trend"][0][0]
+                             + offset)
+            custom = rolling.query(
+                "get_history", module="environment",
+                from_epoch=str(history["start"]),
+                to_epoch=str(history["end"]),
+            )
+            self.assertEqual(custom["status"], "ok", custom)
+            self.assertEqual(custom["data"]["start"], history["start"])
+            fixed_alarm = self.probe.query(
+                "get_alarms", scene="thermal", status="all"
+            )["data"]["events"][0]
+            alarm = rolling.query(
+                "get_alarms", scene="thermal", status="all"
+            )["data"]["events"][0]
+            self.assertEqual(alarm["timestamp"],
+                             fixed_alarm["timestamp"] + offset)
+            self.assertEqual(alarm["data"]["status"],
+                             fixed_alarm["data"]["status"])
+        finally:
+            rolling.close()
+
     def test_07_reports_match_fixed_summary_statistics(self) -> None:
         selected = {
             "thermal": "T08.temperature_c",
@@ -469,6 +508,7 @@ class BoardDataTests(unittest.TestCase):
             result = self.probe.query("get_asset", section=section)
             self.assertEqual(result["status"], "ok", result)
         fields = self.probe.query("get_asset", section="nameplate")["data"]["fields"]
+        self.assertTrue(all("approval_status" not in field for field in fields.values()))
         self.assertEqual(fields["rated_voltage_kv"]["value"], 12)
         self.assertEqual(fields["rated_current_a"]["value"], 1250)
         self.assertEqual(fields["short_circuit_breaking_current_ka"]["value"], 31.5)
@@ -477,7 +517,13 @@ class BoardDataTests(unittest.TestCase):
         self.assertEqual(fields["short_circuit_breaking_current_ka"]["source"],
                          "DEMO")
         passport = self.probe.query("get_overview", ui_page="passport_fixed")
-        self.assertEqual(passport["data"]["nameplate"]["fields"], fields)
+        self.assertEqual(
+            {
+                key: field["value"]
+                for key, field in passport["data"]["nameplate"]["fields"].items()
+            },
+            {key: field["value"] for key, field in fields.items()},
+        )
         self.assertEqual(passport["passport"]["url"],
                          "http://106.15.190.13:8080/nameplate/pix/")
         solution = self.probe.query("get_asset", section="solution")["data"]
@@ -537,6 +583,10 @@ class BoardDataTests(unittest.TestCase):
             self.assertFalse(fallback["history_available"])
             backup_nameplate = self.probe.query("get_asset", scene="thermal")
             self.assertEqual(backup_nameplate["status"], "fallback")
+            self.assertTrue(all(
+                "approval_status" not in field
+                for field in backup_nameplate["nameplate"]["fields"].values()
+            ))
             self.assertEqual(
                 backup_nameplate["nameplate"]["fields"]
                 ["short_circuit_breaking_current_ka"]["value"], 31.5

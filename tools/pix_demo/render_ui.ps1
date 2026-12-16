@@ -86,6 +86,17 @@ try {
                 managed_components/78__xiaozhi-fonts/cbin/font_noto_sans_common_20_4.bin `
                 $pixLanguage $pixCase[2]
             if ($LASTEXITCODE -ne 0) { throw "UI render failed: $pixStem" }
+            if ($pixCase[2] -eq 'alarms') {
+                $pixTransition = $pixStem + '-after-standby.bmp'
+                & ./.tmp/pix_ui_render/build/pix_ui_render.exe `
+                    (Join-Path $pixOutput ($pixCase[1] + '.json')) $pixTransition `
+                    managed_components/78__xiaozhi-fonts/cbin/font_noto_sans_common_20_4.bin `
+                    $pixLanguage 'alarms-after-standby'
+                if ($LASTEXITCODE -ne 0 -or
+                    (Get-FileHash ($pixStem + '.bmp')).Hash -ne (Get-FileHash $pixTransition).Hash) {
+                    throw "Standby remains visible after alarm navigation: $pixStem"
+                }
+            }
             $pixImage = [System.Drawing.Image]::FromFile($pixStem + '.bmp')
             try { $pixImage.Save($pixStem + '.png', [System.Drawing.Imaging.ImageFormat]::Png) }
             finally { $pixImage.Dispose() }

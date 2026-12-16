@@ -53,12 +53,6 @@ main/boards/alientek/atk-dnesp32s3/
 - 不支持 ESP-IDF 5.x
 - Windows、Linux 均可开发；Windows 下请特别确认 USB 串口驱动、Python 虚拟环境和 ESP-IDF 环境变量。
 
-先确认 ESP-IDF 已按官方方式导出到当前终端，并检查版本：
-
-```powershell
-idf.py --version
-```
-
 项目中的 Python 工具统一使用项目虚拟环境，不使用系统 Python。若虚拟环境不存在：
 
 ```powershell
@@ -66,13 +60,24 @@ py -3 -m venv .venv
 & .\.venv\Scripts\python.exe -m pip install -r tools\pix_demo\requirements.txt
 ```
 
+在仓库根目录打开 PowerShell。本项目提供的环境脚本使用本机的 `C:/esp/v6.1/esp-idf` 和 `C:/Espressif/tools`；如果安装位置不同，先按 ESP-IDF 官方方式导出环境，不要运行此脚本。在已导出环境的同一个终端检查版本并执行下文命令：
+
+```powershell
+. ./tools/pix_demo/enter_build_env.ps1
+& ./.venv/Scripts/python.exe (Join-Path $env:IDF_PATH 'tools/idf.py') --version
+```
+
+安装位置不同时，省略上述代码块的第一行，使用已经导出的 `IDF_PATH` 执行第二行。
+
 ## 编译 PIX 固件
 
 推荐使用仓库的统一构建入口。它会根据板型配置选择芯片目标、写入板型配置、准备 `sdkconfig`，然后调用 ESP-IDF 完成构建和合并固件：
 
 ```powershell
-& .\.venv\Scripts\python.exe scripts\build.py alientek/atk-dnesp32s3 --name atk-dnesp32s3 --language zh-CN
+& .\.venv\Scripts\python.exe scripts\build.py alientek/atk-dnesp32s3 --name atk-dnesp32s3 --language zh-CN --wake-word wn9_nihaobaiying_tts2
 ```
+
+PIX 演示使用“你好百应”唤醒词。`--language zh-CN` 只设置固件语言；省略 `--wake-word` 时，构建脚本会为中文默认选择“你好小智”。
 
 常用选项：
 
@@ -81,13 +86,13 @@ py -3 -m venv .venv
 & .\.venv\Scripts\python.exe scripts\build.py --list-boards
 
 # 编译英文固件
-& .\.venv\Scripts\python.exe scripts\build.py alientek/atk-dnesp32s3 --name atk-dnesp32s3 --language en-US
+& .\.venv\Scripts\python.exe scripts\build.py alientek/atk-dnesp32s3 --name atk-dnesp32s3 --language en-US --wake-word wn9_nihaobaiying_tts2
 
 # 查看构建脚本帮助
 & .\.venv\Scripts\python.exe scripts\build.py --help
 ```
 
-构建产物通常位于 `build/`，例如 `build/xiaozhi.bin`。构建脚本会修改本地 `sdkconfig` 和构建目录；切换板型、芯片或 ESP-IDF 版本后，应重新构建，不要把旧构建目录当作当前目标板的产物。
+构建完成后，`build/xiaozhi.bin` 是应用固件，`build/merged-binary.bin` 是统一构建脚本生成的合并镜像。单独运行 `idf.py build` 不会重新生成合并镜像。下文的 `idf.py flash` 使用 `build/flash_args` 烧录应用固件、bootloader、分区表和资源等所需文件。构建脚本会修改本地 `sdkconfig` 和构建目录；切换板型、芯片或 ESP-IDF 版本后，应重新构建，不要把旧构建目录当作当前目标板的产物。
 
 如果只修改了 PIX C++ 代码，仍建议使用上面的完整入口构建，因为 PIX 源文件、板型选择、字体/资源和分区配置由 `main/CMakeLists.txt` 共同决定。
 
@@ -95,20 +100,16 @@ py -3 -m venv .venv
 
 1. 将目标板通过 USB 连接电脑，确认实际串口，例如 `COM11`。
 2. 确保已经完成一次成功编译。
-3. 在已经导出 ESP-IDF 环境的终端执行：
+3. 在上文已导出 ESP-IDF 环境的同一个 PowerShell 终端执行：
 
 ```powershell
-./.venv/Scripts/python.exe C:/esp/v6.1/esp-idf/tools/idf.py -p COM11 flash
-```
-
-```powershell
-idf.py -p COM11 flash
+& ./.venv/Scripts/python.exe (Join-Path $env:IDF_PATH 'tools/idf.py') -p COM11 flash
 ```
 
 也可以烧录后直接进入串口监视：
 
 ```powershell
-idf.py -p COM11 flash monitor
+& ./.venv/Scripts/python.exe (Join-Path $env:IDF_PATH 'tools/idf.py') -p COM11 flash monitor
 ```
 
 如果端口不是 `COM11`，将命令中的端口替换为实际端口。烧录前确认设备、板型和 `build.name` 一致；不要在未确认目标设备的情况下执行擦除 Flash、格式化 TF 卡或覆盖卡内数据。除非明确需要，不要使用 `erase-flash`。
@@ -118,14 +119,14 @@ idf.py -p COM11 flash monitor
 直接查看实时日志：
 
 ```powershell
-idf.py -p COM11 monitor
+& ./.venv/Scripts/python.exe (Join-Path $env:IDF_PATH 'tools/idf.py') -p COM11 monitor
 ```
 
 退出 monitor 通常使用 `Ctrl+]`。如需保留日志，可在 PowerShell 中保存输出：
 
 ```powershell
 New-Item -ItemType Directory -Force .tmp | Out-Null
-idf.py -p COM11 monitor 2>&1 | Tee-Object -FilePath .tmp\pix-COM11.log
+& ./.venv/Scripts/python.exe (Join-Path $env:IDF_PATH 'tools/idf.py') -p COM11 monitor 2>&1 | Tee-Object -FilePath .tmp\pix-COM11.log
 ```
 
 启动和 PIX 联调时重点关注以下日志标签或关键词：
@@ -158,7 +159,6 @@ PIX 完整历史和场景数据不直接编译进固件，而是以版本化数�
 
 - [PIX 数据契约](docs/pix_demo/DATA_CONTRACT.md)
 - [TF 数据包交付与回滚](docs/pix_demo/TF_PACKAGE_GUIDE.md)
-- [PIX 项目实施说明](docs/pix_demo/PIX_DEMO_IMPLEMENTATION.md)
 
 典型的本地主机数据生成和测试命令如下：
 
@@ -208,7 +208,7 @@ clang-format --dry-run -Werror <touched-files>
 - [PIX 技术架构](docs/pix_demo/PIX_DEMO_ARCHITECTURE.md)
 - [PIX 新 UI 设计](docs/pix_demo/PIX_DEMO_NEW_UI.md)
 - [PIX UI 与当前板型适配](docs/pix_demo/PIX_DEMO_NEW_UI_ADAPTATION.md)
-- [当前验收状态](docs/pix_demo/ACCEPTANCE_STATUS.md)
+- [PIX 验收用例](docs/pix_demo/PIX_DEMO_ACCEPTANCE.md)
 - [自定义板型指南](docs/custom-board.md)
 - [MCP 协议](docs/mcp-protocol.md)
 - [WebSocket 协议](docs/websocket.md)
@@ -222,7 +222,7 @@ main/boards/                  # 板型实现；PIX 当前位于 alientek/atk-dne
 scripts/build.py              # 统一板型构建入口
 tools/pix_demo/               # PIX 数据生成、校验和打包工具
 tests/pix_demo/               # PIX 主机测试和渲染测试
-docs/pix_demo/                # PIX 需求、架构、实施、数据和验收文档
+docs/pix_demo/                # PIX 需求、架构、数据和验收文档
 ```
 
 ## 许可证
