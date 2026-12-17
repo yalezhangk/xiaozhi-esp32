@@ -241,6 +241,19 @@ class ContractTests(unittest.TestCase):
         self.assertNotIn("history", fallback)
         self.assertLess(fallback_path.stat().st_size, 8192)
 
+    def test_nameplate_matches_confirmed_values(self) -> None:
+        info = read_json(DATA / "config/device_info.json")
+        fields = info["fields"]
+        self.assertEqual(fields["cabinet_type"]["value"], "PIX")
+        self.assertEqual(fields["power_frequency_withstand_kv"]["value"], 42)
+        self.assertEqual(fields["short_time_withstand_ka"]["value"], 25)
+        self.assertEqual(fields["short_time_duration_s"]["value"], 3)
+        self.assertEqual(fields["ip"]["value"], "IP4X")
+        self.assertFalse({"iac", "lsc", "partition_class"} & fields.keys())
+        self.assertTrue(all(set(field) == {"value"} for field in fields.values()))
+        fallback = read_json(DATA.parents[3] / "pix_demo_firmware/fallback.json")
+        self.assertEqual(fallback["nameplate"], info)
+
     def test_reproducibility_copy_update_rollback_and_corruption(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".tmp") as directory:
             work = Path(directory)

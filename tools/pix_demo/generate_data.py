@@ -86,7 +86,6 @@ def inventory() -> dict[str, Any]:
 
 
 def device_info(config: DemoConfig) -> dict[str, Any]:
-    # No approved nameplate/BOM is available. Every illustrative value is labeled.
     values = {
         "manufacturer": "Schneider Electric (identity pending approval)",
         "cabinet_type": "PIX",
@@ -99,25 +98,15 @@ def device_info(config: DemoConfig) -> dict[str, Any]:
         "short_circuit_breaking_current_ka": 31.5,
         "short_time_withstand_ka": 25,
         "short_time_duration_s": 3,
-        "power_frequency_withstand_kv": 28,
+        "power_frequency_withstand_kv": 42,
         "lightning_impulse_withstand_kv": 75,
-        "ip": "PENDING",
-        "iac": "PENDING",
-        "lsc": "PENDING",
-        "partition_class": "PENDING",
+        "ip": "IP4X",
         "dimensions_mm": None,
     }
     return {
         "device_id": config.device_id,
         "demo": True,
-        "fields": {
-            key: {
-                "value": value,
-                "source": "DEMO",
-                "approval_status": "UNVERIFIED",
-            }
-            for key, value in values.items()
-        },
+        "fields": {key: {"value": value} for key, value in values.items()},
         "approved_documents": [],
         "real_control_supported": False,
     }

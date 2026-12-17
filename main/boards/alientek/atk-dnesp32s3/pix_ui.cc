@@ -567,7 +567,6 @@ void UiView::Show(const UiModel& model, const cJSON* result, const lv_font_t* te
                 Value(Item(fields, "rated_voltage_kv"), "value", " kV", 0));
             Row(3, en_ ? "Rated current" : "额定电流",
                 Value(Item(fields, "rated_current_a"), "value", " A", 0));
-            Row(5, "", en_ ? "UNVERIFIED" : "参数未经核准");
             return;
         }
         if (model.page != Page::Overview && model.page != Page::Thermal &&
@@ -1529,7 +1528,6 @@ void UiView::Business(Page page, const cJSON* data) {
                           std::to_string(cJSON_GetArraySize(Item(data, "approved_documents"))));
             Row(5, "", en_ ? "Real equipment control: disabled" : "不支持真实设备控制");
         }
-        Row(6, "", en_ ? "All fields unverified" : "所有参数未经核准", 0xB34C22);
     }
 }
 

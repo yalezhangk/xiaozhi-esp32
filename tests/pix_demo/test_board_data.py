@@ -514,8 +514,10 @@ class BoardDataTests(unittest.TestCase):
         self.assertEqual(fields["short_circuit_breaking_current_ka"]["value"], 31.5)
         self.assertEqual(fields["rated_frequency_hz"]["value"], 50)
         self.assertEqual(fields["short_time_withstand_ka"]["value"], 25)
-        self.assertEqual(fields["short_circuit_breaking_current_ka"]["source"],
-                         "DEMO")
+        self.assertEqual(fields["power_frequency_withstand_kv"]["value"], 42)
+        self.assertEqual(fields["short_time_duration_s"]["value"], 3)
+        self.assertEqual(fields["ip"]["value"], "IP4X")
+        self.assertTrue(all(set(field) == {"value"} for field in fields.values()))
         passport = self.probe.query("get_overview", ui_page="passport_fixed")
         self.assertEqual(
             {
