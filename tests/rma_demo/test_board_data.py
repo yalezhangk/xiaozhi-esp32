@@ -195,7 +195,6 @@ class BoardDataTests(unittest.TestCase):
                     ("get_environment", "environment", {}),
                     ("get_pd", "pd", {}),
                     ("get_protection", "electrical", {}),
-                    ("get_breaker", "breaker_life", {"section": "life"}),
                 ):
                     result = self.probe.query(
                         tool, scene=scene, language=language, **extra
@@ -236,6 +235,44 @@ class BoardDataTests(unittest.TestCase):
             self.assertIn("B.peak_24h_pc", phase_b["data"])
             self.assertNotIn("A.mean_24h_pc", phase_b["data"])
             self.assertNotIn("C.mean_24h_pc", phase_b["data"])
+
+    def test_bmm_rm_sections_share_event_bound_values(self) -> None:
+        baseline = read_json(SOURCE / "scenarios/normal/baseline.json")
+        for language in ("zh-CN", "en"):
+            mechanical = self.probe.query("get_breaker", section="mechanical",
+                                          scene="normal", language=language)
+            coils = self.probe.query("get_breaker", section="coils",
+                                     scene="normal", language=language)
+            status = self.probe.query("get_breaker", section="status",
+                                      scene="normal", language=language)
+            self.assertEqual(mechanical["status"], "ok")
+            self.assertEqual(coils["status"], "ok")
+            self.assertEqual(status["status"], "ok")
+            self.assertEqual(mechanical["data"]["bmm_rm"], coils["data"])
+            self.assertEqual(status["data"]["bmm_rm"], coils["data"])
+            self.assertEqual(mechanical["data"]["gap_deg"], 42.0)
+            self.assertEqual(mechanical["data"]["opening_speed_deg_ms"], 1.3)
+            self.assertEqual(coils["data"]["device_type_code"], 1)
+            self.assertEqual(coils["data"]["device_type"], "RM AirSeT V")
+            self.assertEqual(coils["data"]["rated_motor_voltage_code"], 3)
+            self.assertEqual(coils["data"]["rated_motor_voltage"], "DC110V")
+            self.assertEqual(coils["data"]["configuration_source"],
+                             "DEMO_UNCONFIRMED")
+            self.assertEqual(coils["data"]["closing_count"],
+                             baseline["bmm_rm"]["closing_count"])
+            self.assertNotIn("remaining_pct", mechanical["data"])
+            self.assertNotIn("remaining_pct", coils["data"])
+            self.assertEqual(self.probe.query("get_breaker", section="life")
+                             ["error"], "INVALID_SECTION")
+
+    def test_old_algorithm_marker_is_rejected_without_reinterpreting_history(self) -> None:
+        relative = "config/settings.json"
+        settings = read_json(self.version / relative)
+        settings["algorithm_version"] = "demo-model-4"
+        with self.change(relative, json_bytes(settings), rehash=True):
+            self.assertFalse(self.probe.query("__reload")["ready"])
+            result = self.probe.query("get_breaker", section="mechanical")
+            self.assertEqual(result["error"], "FULL_DATA_UNAVAILABLE")
 
     def test_02_all_thermal_golden_vectors(self) -> None:
         vectors = read_json(SOURCE / "golden_vectors.json")
@@ -318,13 +355,13 @@ class BoardDataTests(unittest.TestCase):
             ("environment", "humidity_pct", ""),
             ("pd", "amplitude_pc", "ABC"),
             ("electrical", "active_kw", ""),
-            ("breaker_life", "remaining_pct", ""),
+            ("breaker_state", "opening_count", ""),
         ):
             result = self.probe.query(
                 "get_history", module=module, metric=metric, point=points
             )
             self.assertEqual(result["status"], "ok", result)
-            count = 183 if module == "breaker_life" else CONFIG.count
+            count = 183 if module == "breaker_state" else CONFIG.count
             self.assertEqual(result["data"]["series"][0]["valid_count"], count)
 
     def test_05_events_pagination_specific_mechanical_and_protection(
@@ -456,7 +493,7 @@ class BoardDataTests(unittest.TestCase):
             "environment": "humidity_pct",
             "pd": "B.amplitude_pc",
             "electrical": "active_kw",
-            "breaker_life": "remaining_pct",
+            "breaker_state": "opening_count",
         }
         for scene in CONFIG.scene_ids:
             reports = read_json(
@@ -547,7 +584,7 @@ class BoardDataTests(unittest.TestCase):
         modules = solution["modules"]
         models = {item["id"]: item["suggested_model"] for item in modules}
         self.assertEqual(models["electrical"], "P3")
-        self.assertEqual(models["breaker"], "EvoPacT HVX / BM100")
+        self.assertEqual(models["breaker"], "BMM_RM")
 
     def test_09_invalid_inputs(self) -> None:
         cases = [

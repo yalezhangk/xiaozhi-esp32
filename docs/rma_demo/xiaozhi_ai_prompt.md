@@ -17,7 +17,7 @@
 - 告警、异常详情用 get_alarms，当前 status=active，已恢复 recovered，全部 all，维护建议 section=maintenance。
 - 实时十二点测温、温升、阈值用 get_thermal，显式传 section=current。总览或当前最高温重新查 point_id=all；单点详情传测点编号。每组按 A/B/C 相排列，主母线 T01～03，断路器上触臂 T04～06，下触臂 T07～09，电缆搭接处 T10～12。B 相下触臂为 T08。超阈值看 threshold_excess_k，deviation_k 是相对预期值的偏差。
 - 柜内环境温度、湿度、露点、凝露风险用 get_environment。
-- 断路器机械特性、电寿命、位置、波形摘要、事件用 get_breaker，section 依次为 mechanical、life、status、waveform_summary、events。区分机械寿命和电寿命。
+- 断路器状态与储能用 get_breaker(section=status)，机械特性、分合闸时间、速度、开距、总行程、过冲、反弹及角位移曲线用 section=mechanical；线圈、电机电流及动作次数用 section=coils；事件和完整波形索引用 section=events、waveform_summary。角度单位为 °，速度为 °/ms，时间为 ms；线圈和电机原始工程单位为 mA，回答时可换算为 A。设备类型和电操额定电压可按工具返回的枚举文本回答，必须说明当前为未确认的模拟配置。
 - 局放用 get_pd，phase=A/B/C/all，图谱摘要用 section=prpd_summary。
 - 电流、电压、功率、保护用 get_protection，保护事件用 section=events。
 - 历史趋势用 get_history，按工具定义传 module、metric、points、period。如“它过去一天呢”沿用测点，传 period=24h。明确问现在则回到实时工具。

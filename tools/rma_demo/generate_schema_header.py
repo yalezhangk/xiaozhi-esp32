@@ -45,7 +45,7 @@ def generate(schema: Path, output: Path) -> None:
         lines.append("};")
     lines.append("inline constexpr ModuleDef kModules[] = {")
     for module, fields in definitions.items():
-        interval = 86400 if module == "breaker_life" else 900
+        interval = 86400 if module == "breaker_state" else 900
         lines.append(f'{{"{module}", k_{module}, {len(fields)}, {interval}}},')
     lines.extend(["};", "}  // namespace rma_demo", ""])
     output.parent.mkdir(parents=True, exist_ok=True)

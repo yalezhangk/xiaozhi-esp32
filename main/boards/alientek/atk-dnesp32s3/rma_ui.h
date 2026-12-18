@@ -35,7 +35,9 @@ private:
     void Environment(const cJSON* data);
     void Mechanics(const cJSON* data);
     void MechanicsEvents(const cJSON* data);
-    void Life(const cJSON* data);
+    void Coils(const cJSON* data);
+    void DrawPreview(const cJSON* preview, const char* key, int slot, int y,
+                     uint32_t color);
     void Protection(const cJSON* data);
     void PartialDischarge(const cJSON* data);
     void Detail(const cJSON* data);

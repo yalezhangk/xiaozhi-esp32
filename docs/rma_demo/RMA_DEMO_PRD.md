@@ -1,5 +1,7 @@
 # Smart PIX AI 智能语音交互 DEMO — 产品需求规格
 
+> 历史需求稿（BM100 阶段）；当前断路器实现见 `BMM_RM_IMPLEMENTATION.md`。
+
 > 历史档案：本文保留原 PIX 演示阶段的需求或验收事实，仅供追溯；当前 RMA 实现以源码、`DATA_CONTRACT.md` 和 `xiaozhi_ai_prompt.md` 为准。
 
 本文定义 Smart PIX DEMO 的完整产品需求及交付范围。实施以本文、技术架构、开发实施方案和测试验收文档为共同依据；无需重新逐项确认业务需求。

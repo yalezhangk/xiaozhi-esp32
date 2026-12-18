@@ -54,7 +54,7 @@ class UiTests(unittest.TestCase):
             "breaker": "get_breaker",
             "breaker_event": "get_breaker",
             "breaker_geometry": "get_breaker",
-            "breaker_life": "get_breaker",
+            "breaker_coils": "get_breaker",
             "pd": "get_pd",
             "pd_detail": "get_pd",
             "protection": "get_protection",
@@ -91,7 +91,7 @@ class UiTests(unittest.TestCase):
             self.assertNotIn(state["page"], seen)
             seen.append(state["page"])
         self.assertEqual(seen, ["overview", "thermal", "environment", "breaker",
-                                "breaker_life", "protection", "pd", "alarms", "passport"])
+                                "breaker_coils", "protection", "pd", "alarms", "passport"])
         self.assertEqual(seen[-1], "passport")
         self.assertEqual(
             self.probe.query("__ui", action="next")["page"], "overview"
@@ -170,7 +170,7 @@ class UiTests(unittest.TestCase):
         self.assertEqual(state["query_tool"], "get_breaker")
         self.assertEqual(state["query_section"], "events")
         self.assertEqual(self.probe.query("__ui", action="next")["page"],
-                         "breaker_life")
+                         "breaker_coils")
 
     def test_pending_replaces_visible_values_and_scene_clears_passport(
         self,

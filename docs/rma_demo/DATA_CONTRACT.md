@@ -1,5 +1,7 @@
 # RM AirSeT 演示数据契约（schema 1）
 
+> 历史契约（BM100 阶段）；当前 BMM_RM 以 `BMM_RM_IMPLEMENTATION.md` 和生成包内 schema 为准。
+
 ## 当前交付说明
 
 当前生成配置为 `rma-demo-20261218-v4`。设备编号 `RM AirSet-AH01`、柜型 `RM AirSet`、序列号 `DEMO-RMA-AH01`，历史 BIN 标记 `RMABIN1\0`。此包与旧标记的数据包不兼容；旧版本目录保留。`ecs_web/` 本次保持原样，网页入口尚未适配。

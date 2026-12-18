@@ -421,7 +421,7 @@ void UiView::Show(const UiModel& model, const cJSON* result, const lv_font_t* te
                         ? Page::Passport
                     : model.page == Page::History
                         ? (model.history_module == "environment" ? Page::Environment
-                           : model.history_module == "breaker_life" ? Page::BreakerLife
+                           : model.history_module == "breaker_state" ? Page::BreakerLife
                            : model.history_module == "pd" ? Page::Pd
                            : model.history_module == "electrical" ? Page::Protection
                            : Page::Thermal)
@@ -465,8 +465,8 @@ void UiView::Show(const UiModel& model, const cJSON* result, const lv_font_t* te
         case Page::History:
             business_title = model.history_module == "environment"
                                  ? (en_ ? "Environment" : "环境温湿度")
-                             : model.history_module == "breaker_life"
-                                 ? (en_ ? "Electrical life" : "剩余电寿命")
+                             : model.history_module == "breaker_state"
+                                 ? (en_ ? "Breaker actions" : "断路器动作")
                              : model.history_module == "pd"
                                  ? (en_ ? "Partial discharge" : "局放监测")
                              : model.history_module == "electrical"
@@ -481,7 +481,7 @@ void UiView::Show(const UiModel& model, const cJSON* result, const lv_font_t* te
             business_title = en_ ? "Mechanics" : "机械特性";
             break;
         case Page::BreakerLife:
-            business_title = en_ ? "Electrical life" : "剩余电寿命";
+            business_title = en_ ? "Coils and charging" : "线圈及储能";
             break;
         case Page::Pd:
             business_title = en_ ? "Partial discharge" : "局放监测";
@@ -669,17 +669,17 @@ void UiView::Overview(const cJSON* data, bool fallback) {
     SetOverviewLabel(11, breaker == "closed" ? (en_ ? "Closed" : "合闸")
                          : breaker == "open" ? (en_ ? "Open" : "分闸")
                          : (en_ ? "Unknown" : "未知"), 0xF4F7F6);
-    auto life = Item(data, "breaker_life");
-    auto remaining = Item(life, "remaining_pct");
-    const bool life_valid = cJSON_IsNumber(remaining) && remaining->valuedouble >= 0 &&
-                            remaining->valuedouble <= 100;
-    SetOverviewLabel(12, en_ ? "LIFE LEFT" : "剩余电寿命", 0xA9B9BE);
-    SetOverviewLabel(13, life_valid ? Value(life, "remaining_pct", "%", 0) : "--",
-                     life_valid ? 0xF4F7F6 : 0x687780);
-    const int life_value = life_valid ? static_cast<int>(remaining->valuedouble) : 0;
+    auto state = Item(data, "breaker_state");
+    auto charged = Item(state, "charged");
+    const bool state_valid = cJSON_IsNumber(charged);
+    SetOverviewLabel(12, en_ ? "CHARGED" : "储能状态", 0xA9B9BE);
+    SetOverviewLabel(13, state_valid ? (charged->valueint ? (en_ ? "Yes" : "已储能")
+                                                     : (en_ ? "No" : "未储能")) : "--",
+                     state_valid ? 0xF4F7F6 : 0x687780);
+    const int life_value = state_valid && charged->valueint ? 100 : 0;
     if (lv_bar_get_value(life_bar_) != life_value)
         lv_bar_set_value(life_bar_, life_value, LV_ANIM_OFF);
-    const uint32_t life_color = life_valid ? 0x3DCD58 : 0x687780;
+    const uint32_t life_color = state_valid ? 0x3DCD58 : 0x687780;
     if (bar_color_ != life_color) {
         lv_obj_set_style_bg_color(life_bar_, lv_color_hex(life_color), LV_PART_INDICATOR);
         bar_color_ = life_color;
@@ -876,25 +876,43 @@ void UiView::Mechanics(const cJSON* data) {
         lv_label_set_long_mode(value, LV_LABEL_LONG_CLIP);
         Label(x + 108, 62, 35, "ms", &lv_font_montserrat_14, 0xA9B9BE);
     }
-    Label(0, 94, 80, "mm", &lv_font_montserrat_14, 0xA9B9BE);
-    for (int phase = 0; phase < 3; ++phase)
-        Label(92 + phase * 70, 94, 55, std::string(1, "ABC"[phase]),
-              &lv_font_montserrat_14, 0xA9B9BE);
-    for (int metric = 0; metric < 2; ++metric) {
-        Label(0, 120 + metric * 30, 80,
-              metric ? (en_ ? "Overtravel" : "超程") : (en_ ? "Gap" : "开距"));
-        const auto values = Item(data, metric ? "overtravel_abc_mm" : "gap_abc_mm");
-        for (int phase = 0; phase < 3; ++phase) {
-            const auto item = cJSON_GetArrayItem(values, phase);
-            char number[16];
-            if (cJSON_IsNumber(item) && std::isfinite(item->valuedouble))
-                std::snprintf(number, sizeof(number), "%.1f", item->valuedouble);
-            else
-                std::snprintf(number, sizeof(number), "--");
-            Label(92 + phase * 70, 120 + metric * 30, 60, number,
-                  &lv_font_montserrat_14);
-        }
+    auto preview = Item(Item(data, "bmm_rm"), "curve_preview");
+    Label(0, 91, 150, en_ ? "OPEN ANGLE" : "分闸角位移", nullptr, 0xA9B9BE);
+    Label(157, 91, 147, en_ ? "CLOSE ANGLE" : "合闸角位移", nullptr, 0xA9B9BE);
+    DrawPreview(preview, "opening_angle_deg", 0, 113, 0x3DCD58);
+    DrawPreview(preview, "closing_angle_deg", 1, 113, 0x27BFCB);
+    Label(0, 147, 304,
+          std::string(en_ ? "Gap / travel " : "开距 / 总行程 ") +
+              Value(data, "gap_deg", "°") + " / " + Value(data, "total_travel_deg", "°"));
+    Label(0, 168, 304,
+          std::string(en_ ? "Overshoot / rebound " : "过冲 / 反弹 ") +
+              Value(data, "opening_overshoot_deg", "°") + " / " +
+              Value(data, "opening_rebound_deg", "°"));
+}
+
+void UiView::DrawPreview(const cJSON* preview, const char* key, int slot, int y,
+                         uint32_t color) {
+    const auto samples = Item(preview, key);
+    if (cJSON_GetArraySize(samples) != 32 || slot < 0 || slot >= 3)
+        return;
+    double maximum = 1;
+    for (int i = 0; i < 32; ++i) {
+        const auto value = cJSON_GetArrayItem(samples, i);
+        if (!cJSON_IsNumber(value))
+            return;
+        maximum = std::max(maximum, value->valuedouble);
     }
+    const int left = slot * 157;
+    for (int i = 0; i < 32; ++i) {
+        const auto value = cJSON_GetArrayItem(samples, i);
+        curves_[slot][i] = {
+            static_cast<lv_value_precise_t>(left + i * 148 / 31),
+            static_cast<lv_value_precise_t>(y + 30 - 28 * value->valuedouble / maximum)};
+    }
+    auto line = lv_line_create(body_);
+    lv_line_set_points(line, curves_[slot].data(), 32);
+    lv_obj_set_style_line_color(line, lv_color_hex(color), 0);
+    lv_obj_set_style_line_width(line, 2, 0);
 }
 
 void UiView::MechanicsEvents(const cJSON* data) {
@@ -930,58 +948,40 @@ void UiView::MechanicsEvents(const cJSON* data) {
     }
 }
 
-void UiView::Life(const cJSON* data) {
-    const auto remaining = Item(data, "remaining_pct");
-    const bool valid = cJSON_IsNumber(remaining) && std::isfinite(remaining->valuedouble) &&
-                       remaining->valuedouble >= 0 && remaining->valuedouble <= 100;
-    auto arc = lv_arc_create(body_);
-    lv_obj_set_pos(arc, 4, 20);
-    lv_obj_set_size(arc, 142, 142);
-    lv_arc_set_rotation(arc, 135);
-    lv_arc_set_bg_angles(arc, 0, 270);
-    lv_arc_set_range(arc, 0, 100);
-    lv_arc_set_value(arc, valid ? static_cast<int>(remaining->valuedouble) : 0);
-    lv_obj_remove_style(arc, nullptr, LV_PART_KNOB);
-    lv_obj_remove_flag(arc, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_arc_width(arc, 9, LV_PART_MAIN);
-    lv_obj_set_style_arc_color(arc, lv_color_hex(0x304343), LV_PART_MAIN);
-    lv_obj_set_style_arc_width(arc, 9, LV_PART_INDICATOR);
-    lv_obj_set_style_arc_color(arc, lv_color_hex(valid ? 0x3DCD58 : 0x687780),
-                               LV_PART_INDICATOR);
-    auto value = Label(19, 67, 115, valid ? Value(data, "remaining_pct", "", 0) : "--",
-                       &font_noto_sans_basic_30_4, valid ? 0xF4F7F6 : 0x687780);
-    lv_obj_set_style_text_align(value, LV_TEXT_ALIGN_CENTER, 0);
-    Label(54, 104, 45, "%", &lv_font_montserrat_14, 0xA9B9BE);
-    auto caption = Label(10, 165, 142, en_ ? "Model estimate" : "模型估计值",
-                         font_, 0xA9B9BE);
-    if (!en_) {
-        lv_obj_set_width(caption, 185);
-        lv_obj_set_style_transform_pivot_x(caption, 0, 0);
-        lv_obj_set_style_transform_pivot_y(caption, 0, 0);
-        lv_obj_set_style_transform_scale(caption, 180, 0);
-    }
-    constexpr const char* keys[] = {"remaining_rated_breaks", "remaining_full_breaks",
-                                    "operations", "short_circuit_breaks", "last_break_current_a"};
-    constexpr const char* zh[] = {"额定剩余开断", "满容量剩余开断", "累计操作次数", "短路开断次数",
-                                  "最近开断电流"};
-    constexpr const char* english[] = {"Rated left", "Full left", "Operations", "Short-circuit",
-                                       "Last current"};
-    for (int i = 0; i < 5; ++i) {
-        const int y = 17 + i * 34;
-        CompactLabel(157, y, 91, (en_ ? english : zh)[i], 0xA9B9BE);
-        auto value = Label(241, y, 62, Value(data, keys[i], i == 4 ? " A" : "", i == 4 ? 1 : 0),
-                           &lv_font_montserrat_14);
-        lv_label_set_long_mode(value, LV_LABEL_LONG_CLIP);
-        lv_obj_set_style_text_align(value, LV_TEXT_ALIGN_RIGHT, 0);
-        if (i < 4) {
-            auto rule = lv_obj_create(body_);
-            Plain(rule);
-            lv_obj_set_pos(rule, 157, y + 28);
-            lv_obj_set_size(rule, 146, 1);
-            lv_obj_set_style_bg_color(rule, lv_color_hex(0x304343), 0);
-            lv_obj_set_style_bg_opa(rule, LV_OPA_COVER, 0);
-        }
-    }
+void UiView::Coils(const cJSON* data) {
+    const auto charged = Item(data, "charged");
+    Label(0, 3, 304, std::string(en_ ? "CHARGED  " : "储能状态  ") +
+                          (cJSON_IsTrue(charged) ? (en_ ? "Yes" : "已储能")
+                                                 : (en_ ? "No" : "未储能")),
+          font_, 0x3DCD58);
+    Label(0, 27, 304,
+          std::string(en_ ? "Open / close / charge  " : "分 / 合 / 储能次数  ") +
+              Value(data, "opening_count", "", 0) + " / " +
+              Value(data, "closing_count", "", 0) + " / " +
+              Value(data, "charging_count", "", 0));
+    auto preview = Item(data, "curve_preview");
+    Label(0, 53, 150, en_ ? "OPEN COIL" : "分闸线圈", nullptr, 0xA9B9BE);
+    Label(157, 53, 147, en_ ? "CLOSE COIL" : "合闸线圈", nullptr, 0xA9B9BE);
+    DrawPreview(preview, "opening_coil_current_ma", 0, 75, 0x3DCD58);
+    DrawPreview(preview, "closing_coil_current_ma", 1, 75, 0x27BFCB);
+    auto currents = Item(data, "currents");
+    const auto open = Item(currents, "opening_coil");
+    const auto close = Item(currents, "closing_coil");
+    const auto motor = Item(currents, "motor");
+    auto amp = [](const cJSON* item) {
+        const auto value = Item(item, "maximum_ma");
+        if (!cJSON_IsNumber(value))
+            return std::string("--");
+        char buffer[24];
+        std::snprintf(buffer, sizeof(buffer), "%.1f", value->valuedouble / 1000);
+        return std::string(buffer);
+    };
+    Label(0, 121, 304, std::string(en_ ? "Peak O/C  " : "线圈峰值 分/合  ") +
+                           amp(open) + " / " + amp(close) + " A");
+    Label(0, 145, 304, std::string(en_ ? "Motor peak  " : "储能电机峰值  ") +
+                           amp(motor) + " A");
+    Label(0, 169, 304, std::string(en_ ? "Motor duration  " : "电机持续时间  ") +
+                           Value(motor, "duration_ms", " ms", 0));
 }
 
 void UiView::Protection(const cJSON* data) {
@@ -1128,7 +1128,7 @@ void UiView::History(const UiModel& model, const cJSON* data) {
         Label(0, 35, 300, Tr(Word::Unavailable, en_));
         return;
     }
-    if (model.history_module == "breaker_life") {
+    if (model.history_module == "breaker_state") {
         low = std::floor(low * 100) / 100;
         high = std::max(low + 0.01, std::ceil(high * 100) / 100);
     } else {
@@ -1142,15 +1142,15 @@ void UiView::History(const UiModel& model, const cJSON* data) {
                                         ? (model.history_metric == "humidity_pct"
                                                ? (en_ ? "Humidity" : "湿度")
                                                : (en_ ? "Temperature" : "温度"))
-                                    : model.history_module == "breaker_life"
-                                        ? (en_ ? "Remaining life" : "剩余电寿命")
+                                    : model.history_module == "breaker_state"
+                                        ? (en_ ? "Opening count" : "分闸次数")
                                     : model.history_module == "pd"
                                         ? (en_ ? "PD amplitude" : "局放幅值")
                                     : model.history_module == "electrical"
                                         ? (en_ ? "Active power" : "有功功率")
                                         : metric.substr(0, std::min<size_t>(3, metric.size()));
     Label(0, 0, 300, metric_name + "  " + model.period + "  " + unit, font_);
-    const int left = model.history_module == "breaker_life" ? 54 : 32;
+    const int left = model.history_module == "breaker_state" ? 54 : 32;
     const int top = 27, width = 299 - left, height = 120;
     const int date_y = top + height + 6;
     for (int i = 0; i < 4; ++i) {
@@ -1164,8 +1164,7 @@ void UiView::History(const UiModel& model, const cJSON* data) {
         lv_obj_set_style_line_width(line, 1, 0);
         char tick[16];
         std::snprintf(tick, sizeof(tick),
-                      model.history_module == "breaker_life"
-                          ? (high - low < 0.03 ? "%.3f" : "%.2f") : "%.0f",
+                      "%.0f",
                       high - i * (high - low) / 3);
         Label(0, top - 7 + i * height / 3, left - 3, tick, &lv_font_montserrat_14);
     }
@@ -1336,27 +1335,14 @@ void UiView::Business(Page page, const cJSON* data) {
     } else if (page == Page::BreakerEvent) {
         MechanicsEvents(data);
     } else if (page == Page::BreakerGeometry) {
-        row(0, "行程", "Travel", "travel_mm", " mm");
-        row(1, "反弹", "Rebound", "rebound_mm", " mm");
-        row(2, "三相同期性", "Synchronism", "synchronism_ms", " ms");
-        for (int i = 0; i < 2; ++i) {
-            auto list = Item(data, i ? "overtravel_abc_mm" : "gap_abc_mm");
-            std::string values;
-            for (int p = 0; p < 3; ++p) {
-                auto v = cJSON_GetArrayItem(list, p);
-                char text[24];
-                if (cJSON_IsNumber(v))
-                    std::snprintf(text, sizeof(text), "%.1f", v->valuedouble);
-                else
-                    std::snprintf(text, sizeof(text), "--");
-                values += (p ? " / " : "") + std::string(text);
-            }
-            Row(3 + i, i ? (en_ ? "Overtravel ABC" : "超程ABC") : (en_ ? "Gap ABC" : "开距ABC"),
-                values + " mm");
-        }
-        Row(6, "", en_ ? "Full waveforms: phone passport" : "完整动作波形见手机档案");
+        row(0, "开距", "Gap", "gap_deg", "°");
+        row(1, "总行程", "Total travel", "total_travel_deg", "°");
+        row(2, "分闸过冲", "Open overshoot", "opening_overshoot_deg", "°");
+        row(3, "分闸反弹", "Open rebound", "opening_rebound_deg", "°");
+        row(4, "分闸速度", "Open speed", "opening_speed_deg_ms", "°/ms");
+        row(5, "合闸速度", "Close speed", "closing_speed_deg_ms", "°/ms");
     } else if (page == Page::BreakerLife) {
-        Life(data);
+        Coils(data);
     } else if (page == Page::Pd) {
         PartialDischarge(data);
     } else if (page == Page::PdDetail) {
@@ -1542,7 +1528,7 @@ void UiView::Summary(const cJSON* data) {
             cJSON_IsBool(interlock) ? (cJSON_IsTrue(interlock) ? "OK" : "FAULT") : "--");
         return;
     }
-    const char* keys[] = {"humidity_pct", "closing_time_ms", "remaining_pct", "B.amplitude_pc",
+    const char* keys[] = {"humidity_pct", "closing_time_ms", "opening_count", "B.amplitude_pc",
                           "active_kw"};
     for (const char* key : keys) {
         if (cJSON_IsNumber(Item(data, key))) {

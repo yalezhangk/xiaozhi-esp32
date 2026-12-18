@@ -5,7 +5,7 @@
 namespace rma_demo {
 struct MetricDef { const char* name; const char* unit; int scale; int32_t low; int32_t high; };
 struct ModuleDef { const char* name; const MetricDef* fields; size_t count; uint32_t interval; };
-inline constexpr char kSchemaSha256[] = "750833ab2e3fb294acd1dc3ca52da4019bc8b4ca78707ed91bf7e952091814d6";
+inline constexpr char kSchemaSha256[] = "dc5b1ac1f4ec76e1c2697182d2951f7c5ed41cb57686fb4e2e6fc17ce4f96685";
 inline constexpr char kProtectionFunctionsJson[] = R"rma(["50/51","50N/51N"])rma";
 inline constexpr MetricDef k_thermal[] = {
 {"T01.temperature_c", "°C", 10, -500, 2000},
@@ -178,19 +178,20 @@ inline constexpr MetricDef k_pd[] = {
 {"C.peak_24h_pc", "pC", 10, 0, 2000000000},
 {"C.type", "enum", 1, 0, 1},
 };
-inline constexpr MetricDef k_breaker_life[] = {
-{"remaining_pct", "%", 1000, 0, 100000},
-{"remaining_rated_breaks", "count", 1, 0, 2000000000},
-{"remaining_full_breaks", "count", 1, 0, 2000000000},
-{"operations", "count", 1, 0, 2000000000},
-{"short_circuit_breaks", "count", 1, 0, 2000000000},
-{"last_break_current_a", "A", 10, 0, 2000000000},
+inline constexpr MetricDef k_breaker_state[] = {
+{"closed", "bool", 1, 0, 1},
+{"charged", "bool", 1, 0, 1},
+{"opening_count", "count", 1, 0, 2000000000},
+{"closing_count", "count", 1, 0, 2000000000},
+{"charging_count", "count", 1, 0, 2000000000},
+{"opening_time_ms", "ms", 10, 0, 10000},
+{"closing_time_ms", "ms", 10, 0, 10000},
 };
 inline constexpr ModuleDef kModules[] = {
 {"thermal", k_thermal, 120, 900},
 {"environment", k_environment, 7, 900},
 {"electrical", k_electrical, 18, 900},
 {"pd", k_pd, 18, 900},
-{"breaker_life", k_breaker_life, 6, 86400},
+{"breaker_state", k_breaker_state, 7, 86400},
 };
 }  // namespace rma_demo

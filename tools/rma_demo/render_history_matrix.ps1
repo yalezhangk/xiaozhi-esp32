@@ -7,7 +7,7 @@ try {
     New-Item -ItemType Directory -Path $rmaOutput -Force | Out-Null
     $rmaCases = @(
         @('environment', 'ambient_c', ''),
-        @('breaker_life', 'remaining_pct', ''),
+        @('breaker_state', 'opening_count', ''),
         @('pd', 'amplitude_pc', 'B')
     )
     $rmaPeriods = @('24h', '7d', '30d', '3m', '6m')

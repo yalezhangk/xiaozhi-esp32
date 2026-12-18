@@ -22,7 +22,7 @@ from contract import (
     schemas,
     snapshot,
 )
-from generate_data import active_conditions, health, life_at
+from generate_data import active_conditions, breaker_at, health
 
 LOGGER = logging.getLogger(__name__)
 
@@ -144,7 +144,6 @@ def read_events(
         set(result)
         == {
             "breaker",
-            "life",
             "protection",
             "switch",
             "alarm",
@@ -165,17 +164,6 @@ def read_events(
             "Breaker actions must alternate",
         )
         previous = item["data"]["action"]
-    for item in result["life"]:
-        action = actions.get(item["data"]["breaker_event_id"])
-        require(
-            action is not None
-            and action["data"]["action"] == "open"
-            and action["timestamp"] == item["timestamp"]
-            and action["data"]["life_consumption_millipct"]
-            == item["data"]["consumption_millipct"],
-            "Life consumption must belong to an opening event",
-        )
-    require(len(result["life"]) == 12, "Life must change only on openings")
     for item in result["protection"]:
         action = actions.get(item["data"]["breaker_event_id"])
         require(
@@ -209,14 +197,14 @@ def load_history(
     manifest: Manifest,
 ) -> list[list[int]]:
     result = []
-    step = 86400 if module == "breaker_life" else 900
+    step = 86400 if module == "breaker_state" else 900
     for month, start, end in month_ranges(config):
         name = f"scenarios/{scene}/history/{module}-{month}.bin"
         first, interval, rows = read_bin(root / name, fields)
         require(
             (first, interval, len(rows))
             == (
-                start + (85500 if module == "breaker_life" else 0),
+                start + (85500 if module == "breaker_state" else 0),
                 step,
                 (end - start) // step,
             ),
@@ -231,11 +219,11 @@ def load_history(
         expected = aggregate(
             result,
             fields,
-            config.start + (85500 if module == "breaker_life" else 0),
+            config.start + (85500 if module == "breaker_state" else 0),
             step,
             period,
         )
-        if module == "breaker_life":
+        if module == "breaker_state":
             for bucket in expected:
                 bucket["start"] -= 85500
                 bucket["end"] -= 85500
@@ -369,11 +357,11 @@ def validate_semantics(
         recorded == segments,
         "Historical alarm onset/recovery/evidence differ from raw records",
     )
-    for day, row in enumerate(rows["breaker_life"]):
+    for day, row in enumerate(rows["breaker_state"]):
         require(
             row
-            == life_at(events["breaker"], config.start + day * 86400 + 85500),
-            "Daily electrical life/counters differ from opening events",
+            == breaker_at(events["breaker"], config.start + day * 86400 + 85500),
+            "Daily breaker state/counters differ from action events",
         )
     conditions = active_conditions(baseline["data"], baseline["mechanical"])
     require(baseline["health"] == health(), "Fixed health display mismatch")
@@ -454,17 +442,17 @@ def validate_reports(
             "Report identity/window",
         )
         for module, fields in schemas().items():
-            step = 86400 if module == "breaker_life" else 900
+            step = 86400 if module == "breaker_state" else 900
             first = (start - config.start) // step
             last = (end - config.start) // step
             expected = aggregate(
                 rows[module][first:last],
                 fields,
-                start + (85500 if module == "breaker_life" else 0),
+                start + (85500 if module == "breaker_state" else 0),
                 step,
                 "daily" if report["id"].endswith("-abnormal") else "monthly",
             )
-            if module == "breaker_life":
+            if module == "breaker_state":
                 for bucket in expected:
                     bucket["start"] -= 85500
                     bucket["end"] -= 85500
@@ -523,8 +511,9 @@ def validate_pair(tf: Path, web: Path) -> None:
             f"TF/Web divergence: {name}",
         )
     require(
-        not any(name.startswith("media/") for name in tf_manifest.files),
-        "Full media in TF",
+        all(name in web_manifest.files for name in tf_manifest.files
+            if name.startswith("media/")),
+        "TF waveform media differs from Web",
     )
     vectors = read_json(tf / "golden_vectors.json")
     require(
@@ -571,12 +560,9 @@ def validate_pair(tf: Path, web: Path) -> None:
             )
             if item["kind"] == "waveform":
                 require(
-                    len(data["channels"]) == 3
-                    and data["event_ids"]
-                    and all(
-                        len(channel["samples"]) == item["sample_count"]
-                        for channel in data["channels"]
-                    ),
+                    path in tf_manifest.files and data["event_ids"]
+                    and all(len(channel["samples"]) in (300, 330, 750)
+                            for channel in data["channels"]),
                     "Waveform samples",
                 )
             else:

@@ -27,7 +27,7 @@ from contract import (
     snapshot,
     write_bin,
 )
-from generate_data import events_for, generate, life_at
+from generate_data import breaker_at, events_for, generate
 from package_tools import install, select
 from validate_dataset import validate_manifest
 
@@ -151,17 +151,17 @@ class ContractTests(unittest.TestCase):
                         [[value]],
                     )
 
-    def test_life_changes_only_on_openings(self) -> None:
+    def test_breaker_state_changes_only_on_actions(self) -> None:
         actions = events_for(CONFIG, "combined")["breaker"]
         opened, closed = actions[:2]
-        before = life_at(actions, opened["timestamp"] - 1)
-        after = life_at(actions, opened["timestamp"])
-        after_close = life_at(actions, closed["timestamp"])
-        self.assertLess(after[0], before[0])
-        self.assertEqual(after[0:3], after_close[0:3])
+        before = breaker_at(actions, opened["timestamp"] - 1)
+        after = breaker_at(actions, opened["timestamp"])
+        after_close = breaker_at(actions, closed["timestamp"])
+        self.assertEqual((before[0], after[0], after_close[0]), (1, 0, 1))
+        self.assertEqual(after[2], before[2] + 1)
         self.assertEqual(after_close[3], after[3] + 1)
         self.assertEqual(
-            life_at(actions, closed["timestamp"] + 86400), after_close
+            breaker_at(actions, closed["timestamp"] + 86400), after_close
         )
 
     def test_snapshot_identity_language_missing_and_bounds(self) -> None:

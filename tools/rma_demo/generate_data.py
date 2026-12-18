@@ -11,6 +11,8 @@ from collections import deque
 from pathlib import Path
 from typing import Any
 
+from bmm_rm import CURVES, DEMO_BREAKER_CLOSE_WARNING_MS, action_data, waveform
+
 from contract import (
     ROOT,
     DemoConfig,
@@ -61,9 +63,9 @@ def inventory() -> dict[str, Any]:
         ("environment", "CL110-Y", "环境监测", "Environmental monitoring"),
         (
             "breaker",
-            "EvoPacT HVX / BM100",
-            "断路器及电寿命",
-            "Circuit breaker and electrical life",
+            "BMM_RM",
+            "断路器机械、线圈及储能",
+            "Breaker mechanics, coils and charging",
         ),
         ("pd", "PD100", "局部放电", "Partial discharge"),
         ("electrical", "P3", "保护及电气", "Protection and electrical"),
@@ -137,7 +139,6 @@ def events_for(
         key: []
         for key in (
             "breaker",
-            "life",
             "protection",
             "switch",
             "alarm",
@@ -165,20 +166,8 @@ def events_for(
                     and action == "close"
                 )
                 current = 6000 if fault else 480 + number * 2
-                mechanical = {
-                    "opening_time_ms": 33.0,
-                    "closing_time_ms": 78.0 if bad else 48.0,
-                    "opening_speed_m_s": 1.3,
-                    "closing_speed_m_s": 0.8 if bad else 1.1,
-                    "travel_mm": 12.0,
-                    "rebound_mm": 1.5 if bad else 0.5,
-                    "overtravel_abc_mm": [3.1, 3.0, 3.2],
-                    "gap_abc_mm": [11.9, 12.0, 12.1],
-                    "synchronism_ms": 3.5 if bad else 1.0,
-                    "coil_peak_a": 7.5 if bad else 4.5,
-                    "motor_peak_a": 3.2,
-                    "charging_time_s": 8.0,
-                }
+                bmm = action_data(action, number, bad).model_dump()
+                mechanical = bmm["mechanical"]
                 action_event = event(
                     config,
                     scene,
@@ -188,14 +177,12 @@ def events_for(
                     {
                         "action": action,
                         "mechanical": mechanical,
+                        "bmm_rm": bmm,
                         "break_current_a": current
                         if action == "open"
                         else None,
                         "short_circuit": fault and action == "open",
-                        "life_consumption_millipct": (500 if fault else 2)
-                        if action == "open"
-                        else 0,
-                        "waveform_id": f"{scene}-{'abnormal' if bad else 'normal'}-{action}",
+                        "waveform_id": f"{scene}-breaker-{number:04d}",
                     },
                 )
                 result["breaker"].append(action_event)
@@ -218,23 +205,6 @@ def events_for(
                     )
                 )
                 if action == "open":
-                    result["life"].append(
-                        event(
-                            config,
-                            scene,
-                            "life",
-                            timestamp,
-                            number,
-                            {
-                                "breaker_event_id": action_event["id"],
-                                "consumption_millipct": action_event["data"][
-                                    "life_consumption_millipct"
-                                ],
-                                "break_current_a": current,
-                                "short_circuit": fault,
-                            },
-                        )
-                    )
                     if fault:
                         result["protection"].append(
                             event(
@@ -280,19 +250,20 @@ def events_for(
     return result
 
 
-def life_at(actions: list[dict[str, Any]], timestamp: int) -> list[int]:
+def breaker_at(actions: list[dict[str, Any]], timestamp: int) -> list[int]:
     happened = [item for item in actions if item["timestamp"] <= timestamp]
-    openings = [item for item in happened if item["data"]["action"] == "open"]
-    remaining = 91307 - sum(
-        item["data"]["life_consumption_millipct"] for item in openings
-    )
+    latest = happened[-1]["data"]["bmm_rm"] if happened else action_data(
+        "close", 0
+    ).model_dump()
+    mechanical = latest["mechanical"]
     return [
-        remaining,
-        remaining * 10000 // 100000,
-        remaining * 30 // 100000,
-        1200 + len(happened),
-        2 + sum(item["data"]["short_circuit"] for item in openings),
-        int(openings[-1]["data"]["break_current_a"] * 10) if openings else 0,
+        int(latest["breaker"] == "closed"),
+        int(latest["charged"]),
+        latest["opening_count"],
+        latest["closing_count"],
+        latest["charging_count"],
+        round(mechanical["opening_time_ms"] * 10),
+        round(mechanical["closing_time_ms"] * 10),
     ]
 
 
@@ -309,10 +280,10 @@ def active_conditions(
         )
     if env["humidity_pct"] >= 850:
         result["environment"] = (env["humidity_pct"], 850, "humidity_pct")
-    if mechanical["closing_time_ms"] > 65:
+    if mechanical["closing_time_ms"] > DEMO_BREAKER_CLOSE_WARNING_MS:
         result["breaker"] = (
             round(mechanical["closing_time_ms"] * 10),
-            650,
+            round(DEMO_BREAKER_CLOSE_WARNING_MS * 10),
             "closing_time_ms",
         )
     if pd["B.amplitude_pc"] > 1000:
@@ -482,7 +453,7 @@ def histories(
         ):
             rows[key].append(values)
         if index % 96 == 95:
-            rows["breaker_life"].append(life_at(events["breaker"], timestamp))
+            rows["breaker_state"].append(breaker_at(events["breaker"], timestamp))
         last_data = {
             key: dict(
                 zip([field.name for field in definitions[key]], rows[key][-1])
@@ -525,10 +496,31 @@ def histories(
             alarms[module]["data"].update(
                 value=value, threshold=threshold, last_observed_at=timestamp
             )
-    life = life_at(events["breaker"], config.end - 900)
-    last_data["breaker_life"] = dict(
-        zip([field.name for field in definitions["breaker_life"]], life)
+    breaker = breaker_at(events["breaker"], config.end - 900)
+    last_data["breaker_state"] = dict(
+        zip([field.name for field in definitions["breaker_state"]], breaker)
     )
+    latest_bmm = dict(latest_action["data"]["bmm_rm"])
+    latest_bmm["curve_preview"] = {}
+    for kind in CURVES:
+        matching = next(
+            (item for item in reversed(events["breaker"])
+             if kind == "motor_current_ma" or
+             (kind.startswith("opening") and item["data"]["action"] == "open") or
+             (kind.startswith("closing") and item["data"]["action"] == "close")),
+            None,
+        )
+        if matching is None:
+            continue
+        source = matching["data"]["bmm_rm"]
+        action_model = action_data(source["action"],
+                                   int(matching["id"].rsplit("-", 1)[-1]),
+                                   scene in ("breaker", "combined") and
+                                   source["mechanical"]["closing_time_ms"] > 55)
+        full = waveform(kind, action_model)
+        latest_bmm["curve_preview"][kind] = [
+            full[round(i * (len(full) - 1) / 31)] for i in range(32)
+        ]
     baseline = {
         "schema_version": 1,
         "dataset_version": config.dataset_version,
@@ -541,6 +533,7 @@ def histories(
         "source": "DEMO_FIXED_HISTORY",
         "data": last_data,
         "mechanical": mechanical,
+        "bmm_rm": latest_bmm,
         "last_breaker_event_id": latest_action["id"]
         if latest_action
         else None,
@@ -565,26 +558,19 @@ def media(
         key = action["data"]["waveform_id"]
         if key in arrays:
             continue
-        abnormal = "abnormal" in key
-        coil, motor, travel = [], [], []
-        action_ms = (
-            (78 if abnormal else 48)
-            if action["data"]["action"] == "close"
-            else 33
-        )
-        for sample in range(256):
-            t = min(1.0, sample / action_ms)
-            coil.append(
-                round(
-                    (7.5 if abnormal else 4.5) * math.sin(math.pi * t) ** 2, 3
-                )
-            )
-            motor.append(
-                round(
-                    3.2 * math.sin(math.pi * min(1.0, sample * 32 / 8000)), 3
-                )
-            )
-            travel.append(round(12 * t, 3))
+        abnormal = action["data"]["mechanical"]["closing_time_ms"] > 55
+        bmm = action_data(action["data"]["action"],
+                          int(action["id"].rsplit("-", 1)[-1]), abnormal)
+        channels = []
+        for channel, (_, count, interval_us, unit) in CURVES.items():
+            if channel.startswith("opening") and bmm.action != "open":
+                continue
+            if channel.startswith("closing") and bmm.action != "close":
+                continue
+            channels.append({"id": channel, "unit": unit,
+                             "sampling_interval_us": interval_us,
+                             "raw_scale": 10 if channel.endswith("angle_deg") else 1,
+                             "samples": waveform(channel, bmm)})
         arrays[key] = {
             "demo": True,
             "kind": "waveform",
@@ -593,33 +579,22 @@ def media(
                 for item in events["breaker"]
                 if item["data"]["waveform_id"] == key
             ],
-            "action_time_ms": action_ms,
-            "channels": [
-                {
-                    "id": channel,
-                    "unit": unit,
-                    "sampling_interval_ms": step,
-                    "start_ms": 0,
-                    "samples": samples,
-                }
-                for channel, unit, step, samples in (
-                    ("coil", "A", 1, coil),
-                    ("motor", "A", 32, motor),
-                    ("travel", "mm", 1, travel),
-                )
-            ],
+            "action_time_ms": bmm.mechanical[
+                "opening_time_ms" if bmm.action == "open" else "closing_time_ms"],
+            "channels": channels,
         }
         index.append(
             {
                 "id": key,
                 "kind": "waveform",
-                "sample_count": 256,
+                "sample_count": max(len(channel["samples"]) for channel in channels),
                 "summary": "DEMO abnormal coil"
                 if abnormal
                 else "DEMO normal action",
                 "web_path": f"media/{key}.json",
             }
         )
+    index.reverse()
     for phase in "ABC":
         key = f"{scene}-prpd-{phase}"
         abnormal = phase == "B" and scene in ("pd", "combined")
@@ -670,16 +645,16 @@ def report_summaries(
         # Special reports use an explicit fortnight window, derived separately below.
         stats = {}
         for module, fields in schemas().items():
-            step = 86400 if module == "breaker_life" else 900
+            step = 86400 if module == "breaker_state" else 900
             selected = rows[module][
                 (start - config.start) // step : (end - config.start) // step
             ]
             stats[module] = aggregate(
                 selected, fields,
-                start + (85500 if module == "breaker_life" else 0),
+                start + (85500 if module == "breaker_state" else 0),
                 step, "daily" if name == "abnormal" else "monthly",
             )
-            if module == "breaker_life":
+            if module == "breaker_state":
                 for bucket in stats[module]:
                     bucket["start"] -= 85500
                     bucket["end"] -= 85500
@@ -697,14 +672,12 @@ def report_summaries(
             for field in (
                 "opening_time_ms",
                 "closing_time_ms",
-                "opening_speed_m_s",
-                "closing_speed_m_s",
-                "travel_mm",
-                "rebound_mm",
-                "synchronism_ms",
-                "coil_peak_a",
-                "motor_peak_a",
-                "charging_time_s",
+                "opening_speed_deg_ms",
+                "closing_speed_deg_ms",
+                "gap_deg",
+                "opening_overshoot_deg",
+                "opening_rebound_deg",
+                "total_travel_deg",
             ):
                 values = [
                     item["data"]["mechanical"][field] for item in selected
@@ -748,8 +721,8 @@ def export_scene(
     scene_root = root / "scenarios" / scene
     write_json(scene_root / "baseline.json", baseline)
     for module, fields in schemas().items():
-        step = 86400 if module == "breaker_life" else 900
-        start = config.start + (85500 if module == "breaker_life" else 0)
+        step = 86400 if module == "breaker_state" else 900
+        start = config.start + (85500 if module == "breaker_state" else 0)
         for month, first, end in month_ranges(config):
             selected = rows[module][
                 (first - config.start) // step : (end - config.start) // step
@@ -757,14 +730,14 @@ def export_scene(
             write_bin(
                 scene_root / "history" / f"{module}-{month}.bin",
                 fields,
-                first + (85500 if module == "breaker_life" else 0),
+                first + (85500 if module == "breaker_state" else 0),
                 step,
                 selected,
             )
         for period in ("daily", "weekly", "monthly"):
             buckets = aggregate(rows[module], fields, start, step, period)
-            # Daily life snapshots represent a local day, not a following 24h interval.
-            if module == "breaker_life":
+            # Daily breaker snapshots represent a local day.
+            if module == "breaker_state":
                 for bucket in buckets:
                     bucket["start"] -= 85500
                     bucket["end"] -= 85500
@@ -844,6 +817,7 @@ def generate(config: DemoConfig, output: Path) -> tuple[Path, Path]:
     tf.mkdir(parents=True)
     source = hashlib.sha256(json_bytes(config.model_dump(mode="json")))
     for name in (
+        "bmm_rm.py",
         "contract.py",
         "generate_data.py",
         "validate_dataset.py",
@@ -899,7 +873,10 @@ def generate(config: DemoConfig, output: Path) -> tuple[Path, Path]:
                     "模拟凝露风险",
                     "Simulated condensation risk",
                 ),
-                ("remaining_pct", "剩余电寿命", "Remaining electrical life"),
+                ("charged", "储能状态", "Charging state"),
+                ("opening_count", "分闸次数", "Opening count"),
+                ("closing_count", "合闸次数", "Closing count"),
+                ("charging_count", "储能次数", "Charging count"),
                 (
                     "remaining_rated_breaks",
                     "剩余额定电流开断次数",
@@ -922,20 +899,12 @@ def generate(config: DemoConfig, output: Path) -> tuple[Path, Path]:
                 ),
                 ("opening_time_ms", "分闸时间", "Opening time"),
                 ("closing_time_ms", "合闸时间", "Closing time"),
-                ("opening_speed_m_s", "分闸速度", "Opening speed"),
-                ("closing_speed_m_s", "合闸速度", "Closing speed"),
-                ("travel_mm", "行程", "Travel"),
-                ("rebound_mm", "反弹", "Rebound"),
-                ("overtravel_abc_mm", "三相超程", "Three-phase overtravel"),
-                ("gap_abc_mm", "三相开距", "Three-phase contact gap"),
-                ("synchronism_ms", "同期性", "Synchronism"),
-                ("coil_peak_a", "线圈峰值电流", "Coil peak current"),
-                (
-                    "motor_peak_a",
-                    "储能电机峰值电流",
-                    "Charging motor peak current",
-                ),
-                ("charging_time_s", "储能时间", "Charging time"),
+                ("opening_speed_deg_ms", "分闸速度", "Opening speed"),
+                ("closing_speed_deg_ms", "合闸速度", "Closing speed"),
+                ("gap_deg", "开距", "Gap"),
+                ("total_travel_deg", "总行程", "Total travel"),
+                ("opening_overshoot_deg", "分闸过冲", "Opening overshoot"),
+                ("opening_rebound_deg", "分闸反弹", "Opening rebound"),
                 ("amplitude_pc", "局放量", "Partial discharge magnitude"),
                 ("noise_pc", "背景噪声", "Background noise"),
                 ("repetition_hz", "脉冲重复率", "Pulse repetition rate"),
@@ -1057,6 +1026,8 @@ def generate(config: DemoConfig, output: Path) -> tuple[Path, Path]:
     web.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(tf, web)
     for key, data in all_media.items():
+        if data["kind"] == "waveform":
+            write_json(tf / "media" / f"{key}.json", data)
         write_json(web / "media" / f"{key}.json", data)
     make_manifest(tf, config, source_hash, "tf")
     make_manifest(web, config, source_hash, "web")

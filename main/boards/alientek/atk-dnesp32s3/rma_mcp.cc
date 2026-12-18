@@ -74,7 +74,7 @@ std::string UiEvent(const std::string& result, const Request& request) {
         else if (request.tool == "get_thermal")
             page = request.point == "all" ? "thermal" : "thermal_detail";
         else if (request.tool == "get_breaker")
-            page = request.section == "life" ? "breaker_life"
+            page = request.section == "coils" ? "breaker_coils"
                    : request.section == "events" ? "breaker_event"
                    : "breaker";
         else if (request.tool == "get_environment")
@@ -339,7 +339,7 @@ std::string Runtime::Submit(Request request) {
             request.metric = request.module == "thermal"        ? "temperature_c"
                              : request.module == "environment"  ? "humidity_pct"
                              : request.module == "pd"           ? "amplitude_pc"
-                             : request.module == "breaker_life" ? "remaining_pct"
+                             : request.module == "breaker_state" ? "opening_count"
                                                                 : "active_kw";
         if (request.point.empty() && request.module == "thermal")
             request.point = "T08";
@@ -485,8 +485,8 @@ void Runtime::Present(const std::string& result, const Request& request, uint32_
             context_.SetBusiness("environment", "", "humidity_pct");
         else if (request.tool == "get_pd")
             context_.SetBusiness("pd", request.point.empty() ? "B" : request.point, "amplitude_pc");
-        else if (request.tool == "get_breaker" && request.section == "life")
-            context_.SetBusiness("breaker_life", "", "remaining_pct");
+        else if (request.tool == "get_breaker" && request.section == "coils")
+            context_.SetBusiness("breaker_state", "", "opening_count");
         else if (request.tool == "get_protection")
             context_.SetBusiness("electrical", "", "active_kw");
     }
@@ -656,7 +656,7 @@ void Runtime::RegisterTools() {
     };
     add("get_overview",
         "运行总览/overview: health, active alarm summaries, highest temperature and rise, positions, "
-        "environment, electrical, PD and breaker-life summaries. 对'设备运行怎么样'等整体状态问题，"
+        "environment, electrical, PD and BMM_RM breaker summaries. 对'设备运行怎么样'等整体状态问题，"
         "只调用本工具并直接回答；仅在用户明确追问告警或测温详情时调用对应工具。",
         {});
     add("get_asset", "电子铭牌及配置/asset: section=nameplate or solution.",
@@ -670,8 +670,9 @@ void Runtime::RegisterTools() {
     add("get_environment", "环境/environment: temperature, humidity, dew point and risk level.",
         {});
     add("get_breaker",
-        "断路器/breaker: section=mechanical, life, status, waveform_summary, events; "
-        "event_kind=breaker,life,switch,communication.",
+        "BMM_RM断路器/breaker: section=mechanical, coils, status, waveform_summary, events; "
+        "mechanical has ms, °/ms and °; coils has mA and action counters; "
+        "event_kind=breaker,switch,communication. Demo thresholds are not manufacturer ratings.",
         {std::vector<Property>{String("section", "mechanical"), String("event_kind", "breaker"),
                                String("event_id"),
                                Property("cursor", kPropertyTypeInteger, 0, 0, 1000000),
@@ -687,8 +688,8 @@ void Runtime::RegisterTools() {
                                Property("cursor", kPropertyTypeInteger, 0, 0, 1000000),
                                Property("limit", kPropertyTypeInteger, 3, 1, 5)}});
     add("get_history",
-        "历史/history: module=thermal/environment/electrical/pd/breaker_life; metric uses schema "
-        "names (temperature_c,humidity_pct,amplitude_pc,active_kw,remaining_pct). "
+        "历史/history: module=thermal/environment/electrical/pd/breaker_state; metric uses schema "
+        "names (temperature_c,humidity_pct,amplitude_pc,active_kw,opening_count). "
         "points=T08,lower,T07,T08,T09 or phase B/ABC for pd. period=24h/7d/30d/3m/6m. Empty "
         "parameters inherit context. Optional aligned UTC epoch strings override period.",
         {std::vector<Property>{String("module"), String("metric"), String("points"),
@@ -733,7 +734,7 @@ void Runtime::RegisterTools() {
         "breaker,pd,protection,alarms,asset,report. Legacy asset page names open passport. "
         "Passport and legacy asset page names show the confirmed fixed entry. "
         "Never describe the static entry as this query's result. "
-        "Additional detail pages: breaker_geometry,breaker_life,pd_detail,electrical_detail,"
+        "Additional detail pages: breaker_geometry,breaker_coils,pd_detail,electrical_detail,"
         "alarm_detail,asset_ratings,asset_safety,inventory.",
         {std::vector<Property>{String("page", "overview"), Property("action", kPropertyTypeString),
                                String("language", "", 16), String("display_language")}},

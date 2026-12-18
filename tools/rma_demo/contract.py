@@ -28,7 +28,7 @@ class DemoConfig(StrictModel):
     schema_version: Literal[1]
     dataset_version: str = Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
     generator_version: Literal["1.0.0"]
-    algorithm_version: Literal["demo-model-1", "demo-model-2", "demo-model-3", "demo-model-4"]
+    algorithm_version: Literal["demo-model-1", "demo-model-2", "demo-model-3", "demo-model-4", "demo-model-5-bmm-rm"]
     device_id: Literal["RM AirSet-AH01"]
     seed: int = Field(strict=True, ge=0, le=2147483647)
     timezone: Literal["Asia/Shanghai"]
@@ -244,13 +244,14 @@ def schemas() -> dict[str, list[Metric]]:
                 metric(f"{p}.type", "enum", 1, 0, 1),
             )
         ],
-        "breaker_life": [
-            metric("remaining_pct", "%", 1000, 0, 100000),
-            metric("remaining_rated_breaks", "count", 1),
-            metric("remaining_full_breaks", "count", 1),
-            metric("operations", "count", 1),
-            metric("short_circuit_breaks", "count", 1),
-            metric("last_break_current_a", "A"),
+        "breaker_state": [
+            metric("closed", "bool", 1, 0, 1),
+            metric("charged", "bool", 1, 0, 1),
+            metric("opening_count", "count", 1),
+            metric("closing_count", "count", 1),
+            metric("charging_count", "count", 1),
+            metric("opening_time_ms", "ms", 10, 0, 10000),
+            metric("closing_time_ms", "ms", 10, 0, 10000),
         ],
     }
 

@@ -11,7 +11,7 @@ try {
         @('thermal', 'get_thermal', ''),
         @('environment', 'get_environment', ''),
         @('breaker', 'get_breaker', 'mechanical'),
-        @('breaker_life', 'get_breaker', 'life'),
+        @('breaker_coils', 'get_breaker', 'coils'),
         @('protection', 'get_protection', ''),
         @('pd', 'get_pd', ''),
         @('alarms', 'get_alarms', 'overview'),

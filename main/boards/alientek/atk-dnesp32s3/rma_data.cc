@@ -470,7 +470,7 @@ CJsonUniquePtr Data::Current(const Request& r, const cJSON* baseline) {
                 Number(result.get(), "highest_rise_temperature_c",
                        static_cast<int32_t>(temperature->valuedouble), 10);
         }
-        for (const char* module : {"environment", "electrical", "pd", "breaker_life"})
+        for (const char* module : {"environment", "electrical", "pd", "breaker_state"})
             if (auto definition = Module(module))
                 Put(result.get(), module, Physical(Item(data, module), *definition));
         cJSON_AddBoolToObject(result.get(), "history_available", true);
@@ -571,18 +571,23 @@ CJsonUniquePtr Data::Current(const Request& r, const cJSON* baseline) {
                 if (!action)
                     return Failure("EVENT_NOT_FOUND");
                 auto result = Clone(Item(Item(action, "data"), "mechanical"));
+                Put(result.get(), "bmm_rm", Clone(Item(Item(action, "data"), "bmm_rm")));
                 cJSON_AddStringToObject(result.get(), "event_id", Text(action, "id").c_str());
                 return result;
             }
             auto result = Clone(Item(baseline, "mechanical"));
+            Put(result.get(), "bmm_rm", Clone(Item(baseline, "bmm_rm")));
             cJSON_AddStringToObject(result.get(), "event_id",
                                     Text(baseline, "last_breaker_event_id").c_str());
             return result;
         }
-        if (r.section == "life")
-            return Physical(Item(data, "breaker_life"), *Module("breaker_life"));
-        if (r.section == "status")
-            return Clone(Item(baseline, "positions"));
+        if (r.section == "coils")
+            return Clone(Item(baseline, "bmm_rm"));
+        if (r.section == "status") {
+            auto status = Clone(Item(baseline, "positions"));
+            Put(status.get(), "bmm_rm", Clone(Item(baseline, "bmm_rm")));
+            return status;
+        }
         if (r.section != "waveform_summary")
             return Failure("INVALID_SECTION");
     }
@@ -630,6 +635,8 @@ CJsonUniquePtr Data::Current(const Request& r, const cJSON* baseline) {
             (r.point.empty() || r.point == "all" || Text(item, "phase") == r.point ||
              std::strcmp(kind, "waveform") == 0)) {
             cJSON_AddItemToArray(result.get(), cJSON_Duplicate(item, true));
+            if (cJSON_GetArraySize(result.get()) >= 3)
+                break;
         }
     }
     return result;
@@ -645,7 +652,7 @@ CJsonUniquePtr Data::History(const Request& r, int64_t offset) {
                                 : std::strcmp(module->name, "environment") == 0 ? "humidity_pct"
                                 : std::strcmp(module->name, "pd") == 0          ? "amplitude_pc"
                                 : std::strcmp(module->name, "electrical") == 0  ? "active_kw"
-                                                                                : "remaining_pct")
+                                                                                : "opening_count")
                              : r.metric;
     std::vector<std::string> names;
     if (std::strcmp(module->name, "thermal") == 0) {
@@ -826,7 +833,7 @@ CJsonUniquePtr Data::History(const Request& r, int64_t offset) {
 }
 
 CJsonUniquePtr Data::Events(const Request& r, const std::string& kind) {
-    if (kind != "breaker" && kind != "life" && kind != "protection" && kind != "switch" &&
+    if (kind != "breaker" && kind != "protection" && kind != "switch" &&
         kind != "alarm" && kind != "maintenance" && kind != "communication")
         return Failure("INVALID_EVENT_KIND");
     if (r.cursor < 0 || r.limit < 1 || r.limit > 5)
@@ -1012,7 +1019,7 @@ CJsonUniquePtr Data::Report(const Request& r) {
                 std::string selected = module == "thermal"        ? "T08.temperature_c"
                                        : module == "environment"  ? "humidity_pct"
                                        : module == "pd"           ? "B.amplitude_pc"
-                                       : module == "breaker_life" ? "remaining_pct"
+                                       : module == "breaker_state" ? "opening_count"
                                                                   : "active_kw";
                 const auto* definition = Module(module);
                 int field_index = definition ? Field(*definition, selected) : -1;

@@ -14,7 +14,7 @@ const char* PageName(Page page) {
                                      "breaker",
                                      "breaker_event",
                                      "breaker_geometry",
-                                     "breaker_life",
+                                     "breaker_coils",
                                      "pd",
                                      "pd_detail",
                                      "protection",
@@ -81,7 +81,7 @@ Page UiModel::Step(int direction) const {
                              ? Page::Passport
                          : page == Page::History
                              ? (history_module == "environment" ? Page::Environment
-                                : history_module == "breaker_life" ? Page::BreakerLife
+                                : history_module == "breaker_state" ? Page::BreakerLife
                                 : history_module == "pd" ? Page::Pd
                                 : history_module == "electrical" ? Page::Protection
                                 : Page::Thermal)
@@ -119,7 +119,7 @@ Request UiModel::Query() const {
             break;
         case Page::BreakerLife:
             request.tool = "get_breaker";
-            request.section = "life";
+            request.section = "coils";
             break;
         case Page::Pd:
         case Page::PdDetail:
@@ -246,10 +246,10 @@ void UiModel::Accept(const std::string& result, const std::string& display_langu
             metric = metric.substr(separator + 1);
         if (module.empty())
             module = metric == "ambient_c" || metric == "humidity_pct" ? "environment"
-                     : metric == "remaining_pct" ? "breaker_life"
+                     : metric == "opening_count" ? "breaker_state"
                      : metric == "amplitude_pc" ? "pd"
                      : metric == "active_kw" ? "electrical" : "thermal";
-        if (module == "thermal" || module == "environment" || module == "breaker_life" ||
+        if (module == "thermal" || module == "environment" || module == "breaker_state" ||
             module == "pd" || module == "electrical")
             history_module = module;
         if (!metric.empty())

@@ -401,10 +401,7 @@ bool Package::Open(bool verify_all) {
         !Integer(Item(metadata.get(), "sampling_seconds"), 900, 900, interval) ||
         !Integer(Item(metadata.get(), "sample_count_per_scene"), 17000, 18000, samples) ||
         end - start != samples * 900 || files_.empty() ||
-        (Text(metadata.get(), "algorithm_version") != "demo-model-1" &&
-         Text(metadata.get(), "algorithm_version") != "demo-model-2" &&
-         Text(metadata.get(), "algorithm_version") != "demo-model-3" &&
-         Text(metadata.get(), "algorithm_version") != "demo-model-4"))
+        Text(metadata.get(), "algorithm_version") != "demo-model-5-bmm-rm")
         return false;
     std::tm dates[2]{};
     for (int i = 0; i < 2; ++i) {
@@ -449,10 +446,7 @@ bool Package::Open(bool verify_all) {
         !Integer(Item(config.get(), "max_tick"), 1, 65535, maximum) ||
         !Integer(Item(config.get(), "tick_seconds"), 30, 30, tick) ||
         !Scene(Text(config.get(), "default_scene")) ||
-        (Text(config.get(), "algorithm_version") != "demo-model-1" &&
-         Text(config.get(), "algorithm_version") != "demo-model-2" &&
-         Text(config.get(), "algorithm_version") != "demo-model-3" &&
-         Text(config.get(), "algorithm_version") != "demo-model-4") ||
+        Text(config.get(), "algorithm_version") != "demo-model-5-bmm-rm" ||
         Text(config.get(), "timezone") != "Asia/Shanghai" ||
         !cJSON_IsTrue(Item(config.get(), "demo")))
         return false;
@@ -480,7 +474,7 @@ bool Package::Open(bool verify_all) {
                 return false;
         }
         for (const char* kind :
-             {"breaker", "life", "protection", "switch", "alarm", "maintenance", "communication"}) {
+             {"breaker", "protection", "switch", "alarm", "maintenance", "communication"}) {
             if (!Find(prefix + "events/" + kind + ".jsonl"))
                 return false;
         }

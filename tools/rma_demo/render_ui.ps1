@@ -24,7 +24,7 @@ try {
         '{"tool":"get_environment","tick":0}',
         '{"tool":"get_breaker","section":"mechanical","tick":0}',
         '{"tool":"get_breaker","section":"mechanical","tick":0}',
-        '{"tool":"get_breaker","section":"life","tick":0}',
+        '{"tool":"get_breaker","section":"coils","tick":0}',
         '{"tool":"get_pd","tick":0}',
         '{"tool":"get_pd","tick":0}',
         '{"tool":"get_protection","tick":0}',
@@ -39,7 +39,7 @@ try {
     $rmaRaw = @($rmaRequests | & ./.tmp/rma_data_probe.exe $rmaCardRoot)
     if ($LASTEXITCODE -ne 0 -or $rmaRaw.Count -ne $rmaRequests.Count) { throw 'Native fixture query failed' }
     $rmaNames = @('overview', 'thermal', 'thermal_detail', 'history', 'history_three',
-        'environment','breaker','breaker_geometry','breaker_life','pd','pd_detail',
+        'environment','breaker','breaker_geometry','breaker_coils','pd','pd_detail',
         'protection','electrical_detail','alarms','alarm_detail','asset','asset_ratings','asset_safety','inventory')
     for ($rmaIndex = 0; $rmaIndex -lt $rmaNames.Count; $rmaIndex++) {
         $rmaPayload = $rmaRaw[$rmaIndex] | ConvertFrom-Json
