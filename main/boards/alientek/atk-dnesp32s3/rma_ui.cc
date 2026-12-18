@@ -596,8 +596,8 @@ void UiView::Show(const UiModel& model, const cJSON* result, const lv_font_t* te
 void UiView::Overview(const cJSON* data, bool fallback) {
     auto health = Item(data, "health");
     auto score = Item(health, "index");
-    auto alarms = Item(data, "active_alarm_ids");
-    const int alarm_count = cJSON_IsArray(alarms) ? cJSON_GetArraySize(alarms) : -1;
+    auto alarms = Item(data, "active_alarm_count");
+    const int alarm_count = cJSON_IsNumber(alarms) ? alarms->valueint : -1;
     const std::string health_status = Text(health, "status");
     const bool known_health = health_status == "normal" || health_status == "warning" ||
                               health_status == "severe" || health_status == "alarm";

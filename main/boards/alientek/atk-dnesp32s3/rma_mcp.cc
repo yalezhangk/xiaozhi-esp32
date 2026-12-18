@@ -655,7 +655,7 @@ void Runtime::RegisterTools() {
             });
     };
     add("get_overview",
-        "运行总览/overview: health, active alarm IDs, highest temperature and rise, positions, "
+        "运行总览/overview: health, active alarm summaries, highest temperature and rise, positions, "
         "environment, electrical, PD and breaker-life summaries. 对'设备运行怎么样'等整体状态问题，"
         "只调用本工具并直接回答；仅在用户明确追问告警或测温详情时调用对应工具。",
         {});

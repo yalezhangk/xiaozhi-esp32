@@ -377,11 +377,22 @@ class BoardDataTests(unittest.TestCase):
             "get_alarms", scene="normal", status="active"
         )
         self.assertEqual(normal["data"]["events"], [])
+        normal_overview = self.probe.query("get_overview", scene="normal")
+        self.assertEqual(normal_overview["data"]["active_alarm_count"], 0)
+        self.assertEqual(normal_overview["data"]["active_alarms"], [])
         thermal = self.probe.query(
             "get_alarms", scene="thermal", status="active", limit=5
         )
         self.assertEqual(thermal["status"], "ok", thermal)
         self.assertEqual(len(thermal["data"]["events"]), 1)
+        overview = self.probe.query("get_overview", scene="thermal")
+        self.assertEqual(overview["data"]["active_alarm_count"], 1)
+        self.assertEqual(overview["data"]["active_alarms"], [{
+            "module": "thermal", "point_id": "T08",
+            "field": "T08.temperature_c", "severity": "warning",
+            "value": 61.0, "threshold": 48.3, "unit": "°C",
+        }])
+        self.assertNotIn("thermal-alarm-0002", json.dumps(overview))
 
     def test_06_alarm_pagination_is_active_first_and_time_ordered(self) -> None:
         events = []

@@ -402,8 +402,36 @@ CJsonUniquePtr Data::Current(const Request& r, const cJSON* baseline) {
     const auto data = Item(baseline, "data");
     if (IsTool(r, "get_overview")) {
         auto result = Object();
-        for (const char* key : {"positions", "health", "active_alarm_ids"})
+        for (const char* key : {"positions", "health"})
             Put(result.get(), key, Clone(Item(baseline, key)));
+        const auto alarm_ids = Item(baseline, "active_alarm_ids");
+        const int alarm_count = cJSON_GetArraySize(alarm_ids);
+        cJSON_AddNumberToObject(result.get(), "active_alarm_count", alarm_count);
+        auto summaries = Array();
+        if (alarm_count > 0) {
+            Request alarm_request = r;
+            alarm_request.status = "active";
+            alarm_request.event_id.clear();
+            alarm_request.cursor = 0;
+            alarm_request.limit = 5;
+            auto alarms = Events(alarm_request, "alarm");
+            if (!alarms || !Text(alarms.get(), "_error").empty())
+                return Failure("EVENT_READ_ERROR");
+            for (auto event = Item(alarms.get(), "events")->child; event; event = event->next) {
+                bool current = false;
+                for (auto id = alarm_ids->child; id; id = id->next)
+                    current |= cJSON_IsString(id) && Text(event, "id") == id->valuestring;
+                if (!current)
+                    continue;
+                auto summary = Object();
+                auto alarm_data = Item(event, "data");
+                for (const char* key : {"module", "point_id", "field", "severity", "value",
+                                        "threshold", "unit"})
+                    Put(summary.get(), key, Clone(Item(alarm_data, key)));
+                cJSON_AddItemToArray(summaries.get(), summary.release());
+            }
+        }
+        Put(result.get(), "active_alarms", std::move(summaries));
         auto thermal = Item(data, "thermal");
         int hottest = -1, highest_rise = -1;
         for (int i = 0; i < 12; ++i) {
@@ -1081,6 +1109,11 @@ CJsonUniquePtr Data::Fallback(const Request& r) {
         fallback.get(), "message",
         r.language == "en" ? "Normal FLASH fallback only. Full TF data and history are unavailable."
                            : "当前仅展示 Flash 正常备用快照，完整 TF 数据和历史不可用。");
+    if (IsTool(r, "get_overview")) {
+        const int alarm_count = cJSON_GetArraySize(Item(fallback.get(), "active_alarm_ids"));
+        cJSON_DeleteItemFromObjectCaseSensitive(fallback.get(), "active_alarm_ids");
+        cJSON_AddNumberToObject(fallback.get(), "active_alarm_count", alarm_count);
+    }
     if (IsTool(r, "get_thermal")) {
         std::string selector = r.point.empty() ? "T08" : r.point;
         if (selector == "highest") {
