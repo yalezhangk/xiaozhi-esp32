@@ -1151,7 +1151,8 @@ void UiView::History(const UiModel& model, const cJSON* data) {
                                         : metric.substr(0, std::min<size_t>(3, metric.size()));
     Label(0, 0, 300, metric_name + "  " + model.period + "  " + unit, font_);
     const int left = model.history_module == "breaker_life" ? 54 : 32;
-    const int top = 27, width = 299 - left, height = 73;
+    const int top = 27, width = 299 - left, height = 120;
+    const int date_y = top + height + 6;
     for (int i = 0; i < 4; ++i) {
         grid_[i] = {{{static_cast<lv_value_precise_t>(left),
                       static_cast<lv_value_precise_t>(top + i * height / 3)},
@@ -1207,7 +1208,7 @@ void UiView::History(const UiModel& model, const cJSON* data) {
             lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
         }
         if (count > 1)
-            Label(i * 100, 125, 98, Text(s, "metric").substr(0, 3),
+            Label(i * 100, date_y + 20, 98, Text(s, "metric").substr(0, 3),
                   &lv_font_montserrat_14, color);
     }
     for (int i = 0; i < 2; ++i) {
@@ -1223,7 +1224,7 @@ void UiView::History(const UiModel& model, const cJSON* data) {
         std::strftime(text, sizeof(text),
                       end->valuedouble - start->valuedouble <= 86400 ? "%m/%d %H:%M" : "%Y-%m-%d",
                       &date);
-        Label(i ? 215 : 32, 104, 90, text, &lv_font_montserrat_14);
+        Label(i ? 215 : left, date_y, 90, text, &lv_font_montserrat_14);
     }
 }
 
