@@ -54,7 +54,7 @@ try {
     $rmaFallback.ui_page = 'environment'
     [System.IO.File]::WriteAllText((Join-Path $rmaOutput 'fallback_environment.json'), ($rmaFallback | ConvertTo-Json -Depth 30 -Compress), $rmaUtf8)
     $rmaQrFixture = $rmaRaw[3] | ConvertFrom-Json
-    $rmaQrFixture.passport = @{status='static_entry'; url='http://106.15.190.13:8080/nameplate/pix/'}
+    $rmaQrFixture.passport = @{status='static_entry'; url='http://106.15.190.13:8080/nameplate/rma/'}
     $rmaQrFixture | Add-Member -NotePropertyName ui_page -NotePropertyValue passport
     $rmaQrFixture | Add-Member -NotePropertyName ui_fixed -NotePropertyValue $true
     [System.IO.File]::WriteAllText((Join-Path $rmaOutput 'qr_test.json'), ($rmaQrFixture | ConvertTo-Json -Depth 30 -Compress), $rmaUtf8)

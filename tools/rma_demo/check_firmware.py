@@ -1,4 +1,4 @@
-"""Check the built app contains the exact minimal fallback, not PIX BIN headers."""
+"""Check the built app contains the exact minimal fallback, not RMA BIN headers."""
 
 from __future__ import annotations
 
@@ -55,20 +55,20 @@ def main() -> int:
         )
         require(
             not contains_history_header(app),
-            "PIX history BIN header found in app binary",
+            "RMA history BIN header found in app binary",
         )
         report = {
             "app_bytes": len(app),
             "app_sha256": digest(args.app),
             "fallback_bytes": len(fallback),
             "fallback_present": True,
-            "pix_bin_header_present": False,
+            "rma_bin_header_present": False,
             "parser_magic_constants": app.count(MAGIC),
             "hardware_test": "NOT RUN",
         }
         write_json(args.output, report)
         LOGGER.info(
-            "PASS: exact %d-byte fallback linked, no PIX history BIN header; app=%d bytes",
+            "PASS: exact %d-byte fallback linked, no RMA history BIN header; app=%d bytes",
             len(fallback),
             len(app),
         )

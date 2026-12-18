@@ -118,7 +118,7 @@ class BoardDataTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls) -> None:
         write_json(
-            ROOT / ".tmp/pix-phase2-native-metrics.json",
+            ROOT / ".tmp/rma-phase2-native-metrics.json",
             {
                 "native_windows_only": True,
                 "calls": cls.probe.calls,
@@ -189,7 +189,7 @@ class BoardDataTests(unittest.TestCase):
                 )
                 self.assertEqual(
                     overview["passport"]["url"],
-                    "http://106.15.190.13:8080/nameplate/pix/",
+                    "http://106.15.190.13:8080/nameplate/rma/",
                 )
                 for tool, module, extra in (
                     ("get_environment", "environment", {}),
@@ -530,7 +530,7 @@ class BoardDataTests(unittest.TestCase):
             {key: field["value"] for key, field in fields.items()},
         )
         self.assertEqual(passport["passport"]["url"],
-                         "http://106.15.190.13:8080/nameplate/pix/")
+                         "http://106.15.190.13:8080/nameplate/rma/")
         solution = self.probe.query("get_asset", section="solution")["data"]
         self.assertEqual(solution["nameplate"]["fields"], fields)
         modules = solution["modules"]
@@ -701,7 +701,7 @@ class BoardDataTests(unittest.TestCase):
             self.probe.query("__language", language="en")["reply"], "en"
         )
         self.assertEqual(
-            self.probe.query("__language", reply="T08 PIX HVX")["reply"], "en"
+            self.probe.query("__language", reply="T08 RMA HVX")["reply"], "en"
         )
         self.assertEqual(
             self.probe.query(
@@ -764,7 +764,7 @@ class BoardDataTests(unittest.TestCase):
 
     def test_16_firmware_history_check_allows_decoder_constant(self) -> None:
         self.assertFalse(
-            contains_history_header(b"reader PIXBIN1\0 schema decoder")
+            contains_history_header(b"reader RMABIN1\0 schema decoder")
         )
         history = next(
             (SOURCE / "scenarios/normal/history").glob("thermal-*.bin")
@@ -777,7 +777,7 @@ class BoardDataTests(unittest.TestCase):
         config2 = DemoConfig.model_validate(
             CONFIG.model_dump(mode="json")
             | {
-                "dataset_version": "pix-demo-phase2-host-v2",
+                "dataset_version": "rma-demo-phase2-host-v2",
                 "seed": CONFIG.seed + 1,
                 "history_start": "2026-09-11T00:00:00+08:00",
                 "history_end": "2027-03-11T00:00:00+08:00",

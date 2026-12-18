@@ -19,7 +19,7 @@ class Fixture(BaseModel):
 
     schema_version: Literal[1]
     dataset_version: Literal["phase0-01"]
-    device_id: Literal["PIX-AH01"]
+    device_id: Literal["RM AirSet-AH01"]
     scene_id: Literal["thermal"]
     snapshot_id: Literal["phase0-fixed"]
     demo: Literal[True]

@@ -9,14 +9,14 @@
 
 ## 项目与架构
 
-本仓库是 ESP-IDF C/C++ 语音助手固件，支持多个芯片、板型、显示和网络实现；一次构建只选择一个板型实现。当前 PIX 演示板为 `main/boards/alientek/atk-dnesp32s3/`，其 `config.json` 的 `target` 为 `esp32s3`，`build.name` 为 `atk-dnesp32s3`。
+本仓库是 ESP-IDF C/C++ 语音助手固件，支持多个芯片、板型、显示和网络实现；一次构建只选择一个板型实现。当前 RMA 演示板为 `main/boards/alientek/atk-dnesp32s3/`，其 `config.json` 的 `target` 为 `esp32s3`，`build.name` 为 `atk-dnesp32s3`。
 
 - `main/application.*`、`main/device_state_machine.*`：主流程和设备状态转换。
 - `main/boards/common/`、`main/boards/**/`：通用板接口与各板硬件实现。
 - `main/audio/`、`main/protocols/`、`main/display/`：音频、传输与显示。
 - `main/mcp_server.*`：通用设备侧 MCP 工具。
 - `main/Kconfig.projbuild`、`main/CMakeLists.txt`、`main/boards/**/config.json`：板型与功能选择链。
-- `scripts/build.py`：板型构建入口；`tools/pix_demo/` 与 `tests/pix_demo/`：PIX 数据工具及主机测试。
+- `scripts/build.py`：板型构建入口；`tools/rma_demo/` 与 `tests/rma_demo/`：RMA 数据工具及主机测试。
 
 新增实现前先读相邻实现，把板型行为放在对应板目录，不把具体板类或板级 `config.h` 引入核心代码。
 
@@ -30,7 +30,7 @@
 
 ```powershell
 # 仅当 SDK 和工具安装在脚本指定的本机路径时使用
-. ./tools/pix_demo/enter_build_env.ps1
+. ./tools/rma_demo/enter_build_env.ps1
 & ./.venv/Scripts/python.exe --version
 & ./.venv/Scripts/python.exe (Join-Path $env:IDF_PATH 'tools/idf.py') --version
 Get-Content (Join-Path $env:IDF_PATH 'tools/cmake/version.cmake') | Select-Object -First 3
@@ -40,7 +40,7 @@ Get-Content (Join-Path $env:IDF_PATH 'tools/cmake/version.cmake') | Select-Objec
 
 ## 构建、烧录和监视
 
-先从 `main/boards/<板型>/config.json` 或列表确认准确的板目录、`build.name` 与 `target`。PIX 当前命令如下；其他板型替换为对应值：
+先从 `main/boards/<板型>/config.json` 或列表确认准确的板目录、`build.name` 与 `target`。RMA 当前命令如下；其他板型替换为对应值：
 
 ```powershell
 & ./.venv/Scripts/python.exe scripts/build.py --list-boards
@@ -49,7 +49,7 @@ Get-Content (Join-Path $env:IDF_PATH 'tools/cmake/version.cmake') | Select-Objec
 
 `--language zh-CN` 不会自动选“你好百应”；省略 `--wake-word` 时，中文默认选择 `nihaoxiaozhi`。`scripts/build.py --help` 可查看其他参数。统一构建入口负责选择目标、配置、编译并生成 `build/merged-binary.bin`；单独执行 `idf.py build` 不会重新生成该合并镜像。`build/xiaozhi.bin` 是应用固件。构建会改动本地生成的 `sdkconfig` 和 `build/`，切换板型、芯片或 SDK 后必须重新构建并核对产物。
 
-烧录前确认实际串口、目标设备、板型和当前构建产物一致。下面的 `COM11` 只是本机 PIX 示例，必须替换成当前枚举的端口：
+烧录前确认实际串口、目标设备、板型和当前构建产物一致。下面的 `COM11` 只是本机 RMA 示例，必须替换成当前枚举的端口：
 
 ```powershell
 & ./.venv/Scripts/python.exe (Join-Path $env:IDF_PATH 'tools/idf.py') -p COM11 flash
@@ -74,8 +74,8 @@ Get-Content (Join-Path $env:IDF_PATH 'tools/cmake/version.cmake') | Select-Objec
 
 - 文档改动：检查命令与当前脚本、板配置及 SDK 版本一致，执行 `git diff --check`。
 - Python 构建工具改动：使用 `.venv` 执行 `& ./.venv/Scripts/python.exe -m unittest discover -s scripts/tests -v`。
-- PIX 数据或界面工具改动：按范围执行 `& ./.venv/Scripts/python.exe -m unittest discover -s tests/pix_demo -v`，必要时运行对应主机渲染工具。
+- RMA 数据或界面工具改动：按范围执行 `& ./.venv/Scripts/python.exe -m unittest discover -s tests/rma_demo -v`，必要时运行对应主机渲染工具。
 - 板级改动：构建受影响的变体并在硬件上做针对性检查。核心、音频、协议、显示、Kconfig 或 CMake 改动：运行相关主机测试并构建有代表性的芯片和网络路径；协议改动覆盖两种传输，音频改动覆盖采集、播放、唤醒/中断及重连。
-- 报告实际执行的检查、未执行的硬件验证及原因。PIX 生成数据与实测数据、源码与板上版本、串口文本与真实发声必须明确区分。
+- 报告实际执行的检查、未执行的硬件验证及原因。RMA 生成数据与实测数据、源码与板上版本、串口文本与真实发声必须明确区分。
 
 权威细节参见 `README.md`、`docs/custom-board.md`、`main/audio/README.md`、`docs/code_style.md`、`docs/websocket.md`、`docs/mqtt-udp.md`、`docs/mcp-protocol.md` 和 `.github/workflows/build.yml`。这些文件中的通用最低版本或浮动分支说明，不改变本地任务固定使用 v6.1.0 的要求。

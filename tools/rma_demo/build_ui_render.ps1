@@ -5,7 +5,7 @@ try {
     . ./tools/rma_demo/enter_build_env.ps1
     $rmaHost = Join-Path $rmaRoot '.tmp/rma_ui_render'
     New-Item -ItemType Directory -Path $rmaHost -Force | Out-Null
-    $rmaZig = (Resolve-Path '.tmp/pix_cpp_tools/ziglang/zig.exe').Path
+    $rmaZig = (Resolve-Path '.tmp/rma_cpp_tools/ziglang/zig.exe').Path
     # 32-bit is required by the firmware CBin font data; no font substitution.
     Set-Content (Join-Path $rmaHost 'cc.cmd') ('@"' + $rmaZig + '" cc -target x86-windows-gnu %*') -Encoding ascii
     Set-Content (Join-Path $rmaHost 'cxx.cmd') ('@"' + $rmaZig + '" c++ -target x86-windows-gnu %*') -Encoding ascii

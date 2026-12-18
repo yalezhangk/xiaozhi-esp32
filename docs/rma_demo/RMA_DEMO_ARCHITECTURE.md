@@ -1,5 +1,7 @@
 # Smart PIX DEMO — 技术架构与数据契约
 
+> 历史档案：本文保留原 PIX 演示阶段的需求或验收事实，仅供追溯；当前 RMA 实现以源码、`DATA_CONTRACT.md` 和 `xiaozhi_ai_prompt.md` 为准。
+
 对应 PRD R01–R32。以下文件名、接口、数据编码为建议实现设计，不代表现有源码已实现。Codex 需先检查本地 commit、目录和 API 后适配。
 
 ## 1. 部署边界

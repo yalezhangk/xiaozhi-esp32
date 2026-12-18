@@ -31,7 +31,7 @@ std::string Ack(const char* status, uint32_t id, const std::string& language, in
     cJSON_AddNumberToObject(result.get(), "request_id", id);
     cJSON_AddStringToObject(result.get(), "language", language.c_str());
     cJSON_AddNumberToObject(result.get(), "schema_version", 1);
-    cJSON_AddStringToObject(result.get(), "device_id", "PIX-AH01");
+    cJSON_AddStringToObject(result.get(), "device_id", "RM AirSet-AH01");
     for (const char* key : {"dataset_version", "scene_id", "snapshot_id", "as_of"})
         cJSON_AddNullToObject(result.get(), key);
     bool pending = std::string(status) == "pending";
@@ -44,9 +44,9 @@ std::string Ack(const char* status, uint32_t id, const std::string& language, in
         result.get(), "message",
         pending
             ? (language == "en"
-                   ? "Keep polling self.pix.get_result with this request_id until completion or "
+                   ? "Keep polling self.rma.get_result with this request_id until completion or "
                      "timeout_ms. Pending is still running, not a failure or measurement."
-                   : "继续使用同一 request_id 轮询 self.pix.get_result，直到完成或 timeout_ms；"
+                   : "继续使用同一 request_id 轮询 self.rma.get_result，直到完成或 timeout_ms；"
                      "pending 表示仍在执行，不能仅按轮询次数宣告失败，也不是测量数据。")
             : (language == "en" ? "Language synchronized; no business values returned."
                                 : "语言已同步，未返回业务数值。"));
@@ -582,7 +582,7 @@ std::string Runtime::Control(const std::string& scene, const std::string& action
         CJsonUniquePtr owner(result);
         cJSON_AddStringToObject(result, "status", "ok");
         cJSON_AddNumberToObject(result, "schema_version", 1);
-        cJSON_AddStringToObject(result, "device_id", "PIX-AH01");
+        cJSON_AddStringToObject(result, "device_id", "RM AirSet-AH01");
         cJSON_AddStringToObject(result, "source", "DEMO_CONTROL");
         cJSON_AddNullToObject(result, "dataset_version");
         cJSON_AddNullToObject(result, "as_of");
@@ -606,9 +606,9 @@ void Runtime::RegisterTools() {
         parameters.AddProperty(String("language", "", 16));
         parameters.AddProperty(Property("snapshot_id", kPropertyTypeInteger, -1, -1, 65535));
         server.AddTool(
-            std::string("self.pix.") + name,
+            std::string("self.rma.") + name,
             std::string(description) +
-                " Read-only. Returns pending request_id; poll self.pix.get_result. "
+                " Read-only. Returns pending request_id; poll self.rma.get_result. "
                 "language=zh-CN/en; empty inherits. snapshot_id=-1 captures current "
                 "tick.",
             parameters,
@@ -707,7 +707,7 @@ void Runtime::RegisterTools() {
         "in phase4.",
         {std::vector<Property>{String("period", "half-year")}});
     server.AddTool(
-        "self.pix.get_result",
+        "self.rma.get_result",
         "获取异步查询/get pending query result. Repeat only while pending; never treat pending as "
         "data.",
         {std::vector<Property>{Property("request_id", kPropertyTypeInteger, 1, INT32_MAX),
@@ -717,14 +717,14 @@ void Runtime::RegisterTools() {
                 Result(p["request_id"].value<int>(), p["language"].value<std::string>()));
         });
     server.AddTool(
-        "self.pix.show_page",
+        "self.rma.show_page",
         "页面及语言/page and language. Specify action explicitly. "
         "action=sync_language when reply or display language needs changing. "
         "action=show_current redisplays the last result without TF I/O. "
         "Business get_* queries already update the LCD; do not query the same page again. "
         "Use action=query only for navigation without an existing query. A pending result is not "
         "an opened page; "
-        "wait for self.pix.get_result to return status=ok before confirming navigation. "
+        "wait for self.rma.get_result to return status=ok before confirming navigation. "
         "The LCD returns to standby when the voice session ends. "
         "A successful business query updates LCD; get_asset opens the fixed passport page; "
         "get_report keeps the current page. "

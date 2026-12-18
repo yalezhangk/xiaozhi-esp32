@@ -29,11 +29,11 @@ def generate(schema: Path, output: Path) -> None:
         "struct MetricDef { const char* name; const char* unit; int scale; int32_t low; int32_t high; };",
         "struct ModuleDef { const char* name; const MetricDef* fields; size_t count; uint32_t interval; };",
         f'inline constexpr char kSchemaSha256[] = "{digest(schema)}";',
-        'inline constexpr char kProtectionFunctionsJson[] = R"pix('
+        'inline constexpr char kProtectionFunctionsJson[] = R"rma('
         + json.dumps(
             read_json(schema)["protection_functions"], separators=(",", ":")
         )
-        + ')pix";',
+        + ')rma";',
     ]
     for module, fields in definitions.items():
         lines.append(f"inline constexpr MetricDef k_{module}[] = {{")

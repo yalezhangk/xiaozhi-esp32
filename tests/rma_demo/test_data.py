@@ -60,7 +60,7 @@ class ContractTests(unittest.TestCase):
             {"history_start": "2026-06-01T00:00:00"},
             {"history_end": "2026-12-01T00:00:00Z"},
             {"web_base_url": "http://example.com"},
-            {"web_base_url": "http://106.15.190.13:8080/nameplate/pix/other"},
+            {"web_base_url": "http://106.15.190.13:8080/nameplate/rma/other"},
             {"web_base_url": "https://user:secret@example.com"},
             {"scene_ids": ["thermal"]},
             {"unexpected": 1},
@@ -244,7 +244,7 @@ class ContractTests(unittest.TestCase):
     def test_nameplate_matches_confirmed_values(self) -> None:
         info = read_json(DATA / "config/device_info.json")
         fields = info["fields"]
-        self.assertEqual(fields["cabinet_type"]["value"], "PIX")
+        self.assertEqual(fields["cabinet_type"]["value"], "RM AirSet")
         self.assertEqual(fields["power_frequency_withstand_kv"]["value"], 42)
         self.assertEqual(fields["short_time_withstand_ka"]["value"], 25)
         self.assertEqual(fields["short_time_duration_s"]["value"], 3)
@@ -288,7 +288,7 @@ class ContractTests(unittest.TestCase):
             config2 = DemoConfig.model_validate(
                 CONFIG.model_dump(mode="json")
                 | {
-                    "dataset_version": "pix-demo-host-test-v2",
+                    "dataset_version": "rma-demo-host-test-v2",
                     "seed": CONFIG.seed + 1,
                 }
             )
@@ -311,6 +311,10 @@ class ContractTests(unittest.TestCase):
             )
             with self.assertRaises(ValueError):
                 select(card, CONFIG.dataset_version, web, False)
+            select(card, CONFIG.dataset_version, web, False, web_pending=True)
+            self.assertEqual(
+                (card / "CURRENT").read_text().strip(), CONFIG.dataset_version
+            )
             with self.assertRaises(ValueError):
                 select(card, "../escape", web, True)
             (installed / "unlisted.json").write_text("{}", encoding="utf-8")

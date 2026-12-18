@@ -393,7 +393,7 @@ bool Package::Open(bool verify_all) {
     if (!Integer(Item(metadata.get(), "schema_version"), 1, 1, schema) ||
         Text(metadata.get(), "dataset_version") != version ||
         Text(metadata.get(), "package") != "tf" ||
-        Text(metadata.get(), "device_id") != "PIX-AH01" ||
+        Text(metadata.get(), "device_id") != "RM AirSet-AH01" ||
         Text(metadata.get(), "timezone") != "Asia/Shanghai" ||
         !cJSON_IsTrue(Item(metadata.get(), "demo")) ||
         !Integer(Item(metadata.get(), "history_start"), 1, 4102444800, start) ||
@@ -444,7 +444,7 @@ bool Package::Open(bool verify_all) {
     auto config = Json("config/settings.json", 4096);
     int64_t seed = 0, maximum = 0, tick = 0;
     if (!config || Text(config.get(), "dataset_version") != version ||
-        Text(config.get(), "device_id") != "PIX-AH01" ||
+        Text(config.get(), "device_id") != "RM AirSet-AH01" ||
         !Integer(Item(config.get(), "seed"), 0, 2147483647, seed) ||
         !Integer(Item(config.get(), "max_tick"), 1, 65535, maximum) ||
         !Integer(Item(config.get(), "tick_seconds"), 30, 30, tick) ||
@@ -508,7 +508,7 @@ bool Package::Open(bool verify_all) {
     settings_.web_base_url = Text(config.get(), "web_base_url");
     if (!settings_.web_base_url.empty() &&
         ((settings_.web_base_url.find("https://") != 0 &&
-          settings_.web_base_url != "http://106.15.190.13:8080/nameplate/pix/") ||
+          settings_.web_base_url != "http://106.15.190.13:8080/nameplate/rma/") ||
          settings_.web_base_url.size() > 256 ||
          settings_.web_base_url.find_first_of("@?#\r\n\t ") != std::string::npos))
         return false;

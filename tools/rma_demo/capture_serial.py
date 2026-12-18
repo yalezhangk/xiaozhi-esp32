@@ -1,4 +1,4 @@
-"""Capture bounded, allowlisted PIX evidence; optional reset captures startup."""
+"""Capture bounded, allowlisted RMA evidence; optional reset captures startup."""
 
 from __future__ import annotations
 
@@ -122,7 +122,7 @@ def main() -> int:
             args.output,
         )
     except (OSError, ValueError, serial.SerialException):
-        LOGGER.exception("PIX capture failed")
+        LOGGER.exception("RMA capture failed")
         return 1
     return 0
 

@@ -1,14 +1,14 @@
-# PIX DEMO 阶段 1 数据契约（schema 1）
+# RM AirSeT 演示数据契约（schema 1）
 
-## 2026-12-16 当前交付说明
+## 当前交付说明
 
-当前生成配置为 `pix-demo-20261217-v12`。本次更新铭牌字段。TF 包与 Web 包已在本地生成，实卡与线上版本尚未切换。旧版本目录保留以便回退。
+当前生成配置为 `rma-demo-20261218-v4`。设备编号 `RM AirSet-AH01`、柜型 `RM AirSet`、序列号 `DEMO-RMA-AH01`，历史 BIN 标记 `RMABIN1\0`。此包与旧标记的数据包不兼容；旧版本目录保留。`ecs_web/` 本次保持原样，网页入口尚未适配。
 
-本契约实现四份需求文档的阶段 1，不替代阶段 0 实机门槛。运行数据、算法、事件、图谱及结论均为 DEMO；无真实控制能力。`device_info.json` 中柜型为 PIX，工频耐受电压为 42 kV，短时耐受电流为 25 kA，短时持续时间为 3 s，防护等级为 IP4X。铭牌字段仅保留 `value`，不写入 `source`、`approval_status` 或值为 `PENDING` 的字段；其他铭牌值仍按现有演示配置保留，批准资料列表为空。
+本契约实现四份需求文档的阶段 1，不替代阶段 0 实机门槛。运行数据、算法、事件、图谱及结论均为 DEMO；无真实控制能力。`device_info.json` 中柜型为 RM AirSet，工频耐受电压为 42 kV，短时耐受电流为 25 kA，短时持续时间为 3 s，防护等级为 IP4X。铭牌字段仅保留 `value`，不写入 `source`、`approval_status` 或值为 `PENDING` 的字段；其他铭牌值仍按现有演示配置保留，批准资料列表为空。
 
 ## 固定输入与可复现命令
 
-输入为 `tools/rma_demo/demo_config.json`。当前版本 `pix-demo-20261216-v11`，种子 `20261208`，算法 `demo-model-4`。包内历史窗口为北京时间 `[2026-06-11 00:00:00, 2026-12-11 00:00:00)`，183 个日历日，17,568 个 15 分钟时刻/场景。运行时历史与事件工具响应的时间戳按设备时钟映射到当前整 15 分钟，24h 横轴与告警时间使用同一偏移。六个月按每月 11 日划分，不能替换成固定 180 天。
+输入为 `tools/rma_demo/demo_config.json`。当前版本 `rma-demo-20261218-v4`，种子 `20261208`，算法 `demo-model-4`。包内历史窗口为北京时间 `[2026-06-11 00:00:00, 2026-12-11 00:00:00)`，183 个日历日，17,568 个 15 分钟时刻/场景。运行时历史与事件工具响应的时间戳按设备时钟映射到当前整 15 分钟，24h 横轴与告警时间使用同一偏移。六个月按每月 11 日划分，不能替换成固定 180 天。
 
 仓库根目录 PowerShell：
 
@@ -16,12 +16,12 @@
 & ./.venv/Scripts/python.exe tools/rma_demo/generate_data.py
 ```
 
-该命令生成并全量校验 TF/Web 包及备用数据。只使用已有项目虚拟环境和 Pydantic 2；不连接串口、卡或服务器。运行时依赖见 `tools/rma_demo/requirements.txt`。目标版本目录存在时拒绝覆盖，失败的半包不能激活。复现时使用新目录，例如 `--output .tmp/pix-reproduction`；修改数据时使用新 `dataset_version`。
+该命令生成并全量校验 TF/Web 包及备用数据。只使用已有项目虚拟环境和 Pydantic 2；不连接串口、卡或服务器。运行时依赖见 `tools/rma_demo/requirements.txt`。目标版本目录存在时拒绝覆盖，失败的半包不能激活。复现时使用新目录，例如 `--output .tmp/rma-reproduction`；修改数据时使用新 `dataset_version`。
 
 仅在准备新固件基线时，显式刷新编入固件的最小备用头文件：
 
 ```powershell
-& ./.venv/Scripts/python.exe tools/rma_demo/generate_data.py --output .tmp/pix-firmware-input --firmware-header main/boards/alientek/atk-dnesp32s3/rma_generated/rma_fallback.h
+& ./.venv/Scripts/python.exe tools/rma_demo/generate_data.py --output .tmp/rma-firmware-input --firmware-header main/boards/alientek/atk-dnesp32s3/rma_generated/rma_fallback.h
 ```
 
 兼容数据包更新不需要执行 `--firmware-header`，也不需要重新编译/烧录；固件原有备用快照会保留其原数据版本。生成头文件禁止手工修改。
@@ -54,13 +54,13 @@ dist/
 
 聚合选用 JSON，便于审查字段统计、计数和峰值时间；原始完整历史仍为定长 BIN。架构文档中聚合 BIN 是建议布局，本实现不依赖 C++ 结构体布局。JSON 配置、BIN 历史、JSONL 事件均有明确契约。
 
-Flash 仅编入正常场景备用 JSON：基础 DEMO 铭牌、12 点温度、基础位置、健康及 `history_available=false`。`status=fallback`、`source=FLASH_FALLBACK` 与真实读取成功状态分离。当前代码已实现版本校验、查询及失败时采用该快照，并完成主机测试；新源码不再读取 `pix_demo/phase0/t08.json`。板上旧固件不会自动获得这些能力，仍需授权烧录和实机验收。
+Flash 仅编入正常场景备用 JSON：基础 DEMO 铭牌、12 点温度、基础位置、健康及 `history_available=false`。`status=fallback`、`source=FLASH_FALLBACK` 与真实读取成功状态分离。当前代码已实现版本校验、查询及失败时采用该快照，并完成主机测试；新源码不再读取 `rma_demo/phase0/t08.json`。板上旧固件不会自动获得这些能力，仍需授权烧录和实机验收。
 
 ## manifest 与来源
 
 `manifest.json` 使用 `Manifest` Pydantic 模型校验，包括 schema/dataset/generator/algorithm 版本、设备、时区、UTC 起止、采样间隔、各场景采样数、完整场景白名单、包类型及 `demo=true`。`files` 为相对 POSIX 路径映射，每项含 SHA-256、小写十六进制哈希、实际字节数和行数。BIN 的 rows 是记录数，JSONL 是事件行数，小型 JSON 视为一个文档。manifest 不自哈希；交付时另行记录其哈希作为信任锚。
 
-`source_sha256` 为排序后的配置 JSON、`contract.py`、`generate_data.py`、`validate_dataset.py`、`snapshot.mjs`、`pix_snapshot.h` 按顺序拼接后的 SHA-256。TF/Web 必须相同。文件哈希检测意外损坏，不提供签名认证。相同输入和源码生成相同业务文件、manifest 和报告摘要；文件系统 mtime 不作为业务数据。
+`source_sha256` 为排序后的配置 JSON、`contract.py`、`generate_data.py`、`validate_dataset.py`、`snapshot.mjs`、`rma_snapshot.h` 按顺序拼接后的 SHA-256。TF/Web 必须相同。文件哈希检测意外损坏，不提供签名认证。相同输入和源码生成相同业务文件、manifest 和报告摘要；文件系统 mtime 不作为业务数据。
 
 拒绝缺文件、未列入清单的额外文件、错误大小/哈希、不兼容 schema、非法路径及逃逸包根目录的符号链接。只有完整生成、全量校验通过的数据包才可交付；离线选择工具校验完整性，不能代替生成器的业务语义测试。
 
@@ -70,7 +70,7 @@ Flash 仅编入正常场景备用 JSON：基础 DEMO 铭牌、12 点温度、基
 
 | 偏移 | 类型 | 含义 |
 |---|---|---|
-| 0 | char[8] | magic：`PIXBIN1\0` |
+| 0 | char[8] | magic：`RMABIN1\0` |
 | 8 | uint16 | schema：1 |
 | 10 | uint16 | 字段数 |
 | 12 | uint32 | 记录长度，字段数 × 4 |
@@ -133,17 +133,17 @@ delta 单位为 0.1°C，仅同时调整 temperature/rise/deviation，幅度≤0
 
 golden_vectors 含 2 场景 × tick(0,1,42,max_tick) × 两语言，共 16 条。Python 与 JS 比较完整快照；C++ 主机测试同时核对测温、环境和局放的动态字段与固定的 24 小时局放统计。构建及主机测试不等于实机测试。
 
-语言只允许 `zh-CN/en`，切换仅改变 language，不改变数据标识和事实。MCP 语言缺失时的继承逻辑属于阶段 2，本数据算法对非法语言直接拒绝。固定入口已设为 `http://106.15.190.13:8080/nameplate/pix/`；此地址作为唯一允许的 HTTP 静态档案入口。
+语言只允许 `zh-CN/en`，切换仅改变 language，不改变数据标识和事实。MCP 语言缺失时的继承逻辑属于阶段 2，本数据算法对非法语言直接拒绝。固件固定入口为 `http://106.15.190.13:8080/nameplate/rma/`；网页目录本次未修改，入口可用性待验证。
 
 ## 复验
 
 ```powershell
 . ./tools/rma_demo/enter_build_env.ps1
-& ./.venv/Scripts/python.exe tools/rma_demo/validate_dataset.py --tf dist/rma_demo_tf/rma_demo/versions/rma-demo-20261218-v3 --web dist/rma_demo_web/versions/rma-demo-20261218-v3
+& ./.venv/Scripts/python.exe tools/rma_demo/validate_dataset.py --tf dist/rma_demo_tf/rma_demo/versions/rma-demo-20261218-v4 --web dist/rma_demo_web/versions/rma-demo-20261218-v4
 & ./.venv/Scripts/python.exe -m unittest discover -s tests/rma_demo -v
-& ./.venv/Scripts/python.exe tools/rma_demo/check_cpp_vectors.py dist/rma_demo_tf/rma_demo/versions/rma-demo-20261218-v3
-node tests/rma_demo/check_snapshots.mjs dist/rma_demo_tf/rma_demo/versions/rma-demo-20261218-v3
-& ./.venv/Scripts/python.exe tools/rma_demo/check_firmware.py --app build/xiaozhi.bin --fallback dist/rma_demo_firmware/fallback.json --output .tmp/pix-firmware-resource-check.json
+& ./.venv/Scripts/python.exe tools/rma_demo/check_cpp_vectors.py dist/rma_demo_tf/rma_demo/versions/rma-demo-20261218-v4
+node tests/rma_demo/check_snapshots.mjs dist/rma_demo_tf/rma_demo/versions/rma-demo-20261218-v4
+& ./.venv/Scripts/python.exe tools/rma_demo/check_firmware.py --app build/xiaozhi.bin --fallback dist/rma_demo_firmware/fallback.json --output .tmp/rma-firmware-resource-check.json
 ```
 
 主机测试使用仓库 `.tmp` 临时目录，含完整重新生成、manifest 逐字节可复现、两个版本独立安装/切换/回滚、坏包拒绝及原目录其他文件保留。实际 TF 操作见 `TF_PACKAGE_GUIDE.md`；硬件、音频、云端、LCD、ECS、FAT 断电恢复均须在对应阶段另行实测。

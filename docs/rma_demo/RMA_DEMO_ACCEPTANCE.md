@@ -1,5 +1,7 @@
 # Smart PIX DEMO — 测试验收与销大演示指南
 
+> 历史档案：本文保留原 PIX 演示阶段的需求或验收事实，仅供追溯；当前 RMA 实现以源码、`DATA_CONTRACT.md` 和 `xiaozhi_ai_prompt.md` 为准。
+
 下列均为目标与待测用例，不是已通过的测试记录。开发者应记录 PASS / FAIL / BLOCKED / NOT RUN、日期、Git commit、固件哈希、数据版本、环境、日志/截图/录像证据。未连接真实硬件、云账号或部署环境时不得判定通过。
 
 ## 1. 验收矩阵

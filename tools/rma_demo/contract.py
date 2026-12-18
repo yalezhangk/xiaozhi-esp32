@@ -1,4 +1,4 @@
-"""PIX schema 1: portable fixed records, deterministic snapshots, strict metadata."""
+"""RMA schema 1: portable fixed records, deterministic snapshots, strict metadata."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 SCENES = ("normal", "thermal")
 MISSING = -2147483648
 HEADER = struct.Struct("<8sHHIqII")
-MAGIC = b"PIXBIN1\0"
+MAGIC = b"RMABIN1\0"
 LOCAL = timezone(timedelta(hours=8), "Asia/Shanghai")
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -29,7 +29,7 @@ class DemoConfig(StrictModel):
     dataset_version: str = Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
     generator_version: Literal["1.0.0"]
     algorithm_version: Literal["demo-model-1", "demo-model-2", "demo-model-3", "demo-model-4"]
-    device_id: Literal["PIX-AH01"]
+    device_id: Literal["RM AirSet-AH01"]
     seed: int = Field(strict=True, ge=0, le=2147483647)
     timezone: Literal["Asia/Shanghai"]
     history_start: datetime
@@ -73,7 +73,7 @@ class DemoConfig(StrictModel):
             if (
                 url.scheme != "https"
                 and self.web_base_url
-                != "http://106.15.190.13:8080/nameplate/pix/"
+                != "http://106.15.190.13:8080/nameplate/rma/"
                 or not url.hostname
                 or url.username
                 or url.password

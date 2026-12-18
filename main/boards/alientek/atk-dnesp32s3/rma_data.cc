@@ -248,7 +248,7 @@ std::string Data::ErrorResult(const Request& r, const std::string& code) {
     auto result = Object();
     cJSON_AddNumberToObject(result.get(), "schema_version", 1);
     cJSON_AddBoolToObject(result.get(), "demo", true);
-    cJSON_AddStringToObject(result.get(), "device_id", "PIX-AH01");
+    cJSON_AddStringToObject(result.get(), "device_id", "RM AirSet-AH01");
     cJSON_AddStringToObject(result.get(), "scene_id", r.scene.c_str());
     cJSON_AddNullToObject(result.get(), "dataset_version");
     cJSON_AddNullToObject(result.get(), "as_of");
@@ -269,7 +269,7 @@ CJsonUniquePtr Data::Envelope(const Request& r, const cJSON* baseline) {
     auto result = Object();
     cJSON_AddNumberToObject(result.get(), "schema_version", 1);
     cJSON_AddBoolToObject(result.get(), "demo", true);
-    cJSON_AddStringToObject(result.get(), "device_id", "PIX-AH01");
+    cJSON_AddStringToObject(result.get(), "device_id", "RM AirSet-AH01");
     cJSON_AddStringToObject(result.get(), "dataset_version", package_.Config().version.c_str());
     cJSON_AddStringToObject(result.get(), "scene_id", r.scene.c_str());
     cJSON_AddStringToObject(result.get(), "language", r.language.c_str());
@@ -287,7 +287,7 @@ CJsonUniquePtr Data::Baseline(const Request& r) {
     int64_t epoch = 0;
     if (!baseline || Text(baseline.get(), "scene_id") != r.scene ||
         Text(baseline.get(), "dataset_version") != package_.Config().version ||
-        Text(baseline.get(), "device_id") != "PIX-AH01" ||
+        Text(baseline.get(), "device_id") != "RM AirSet-AH01" ||
         !cJSON_IsTrue(Item(baseline.get(), "demo")) ||
         !Integer(Item(baseline.get(), "as_of"), package_.Config().end - 900,
                  package_.Config().end - 900, epoch)) {
@@ -710,7 +710,7 @@ CJsonUniquePtr Data::History(const Request& r, int64_t offset) {
                     bytes -= take;
                     if (header_bytes < sizeof(header))
                         return true;
-                    if (std::memcmp(header, "PIXBIN1\0", 8) || header[8] != 1 || header[9] != 0 ||
+                    if (std::memcmp(header, "RMABIN1\0", 8) || header[8] != 1 || header[9] != 0 ||
                         (header[10] | (unsigned(header[11]) << 8)) != module->count ||
                         ReadU32(header + 12) != record_bytes || ReadI64(header + 16) != first ||
                         ReadU32(header + 24) != module->interval || ReadU32(header + 28) != count) {

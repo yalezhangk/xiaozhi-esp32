@@ -27,10 +27,15 @@ def install(source: Path, rma_root: Path) -> Path:
 
 
 def select(
-    rma_root: Path, version: str, web: Path, ecs_confirmed: bool
+    rma_root: Path,
+    version: str,
+    web: Path,
+    ecs_confirmed: bool,
+    web_pending: bool = False,
 ) -> None:
     require(
-        ecs_confirmed, "Confirm same-version ECS availability before selecting"
+        ecs_confirmed or web_pending,
+        "Confirm same-version ECS availability or explicitly mark Web pending",
     )
     require(
         version
@@ -68,12 +73,13 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     copy = commands.add_parser("install")
     copy.add_argument("--source", type=Path, required=True)
-    copy.add_argument("--rma-root", "--pix-root", dest="rma_root", type=Path, required=True)
+    copy.add_argument("--rma-root", dest="rma_root", type=Path, required=True)
     choose = commands.add_parser("select")
-    choose.add_argument("--rma-root", "--pix-root", dest="rma_root", type=Path, required=True)
+    choose.add_argument("--rma-root", dest="rma_root", type=Path, required=True)
     choose.add_argument("--version", required=True)
     choose.add_argument("--web", type=Path, required=True)
     choose.add_argument("--ecs-confirmed", action="store_true")
+    choose.add_argument("--web-pending", action="store_true")
     args = parser.parse_args()
     try:
         if args.command == "install":
@@ -82,7 +88,13 @@ def main() -> int:
                 install(args.source, args.rma_root),
             )
         else:
-            select(args.rma_root, args.version, args.web, args.ecs_confirmed)
+            select(
+                args.rma_root,
+                args.version,
+                args.web,
+                args.ecs_confirmed,
+                args.web_pending,
+            )
             LOGGER.info(
                 "Selected %s; verify at startup (FAT power-loss behavior needs hardware testing)",
                 args.version,

@@ -1,4 +1,4 @@
-"""Validate PIX package integrity, time series, event semantics and shared exports."""
+"""Validate RMA package integrity, time series, event semantics and shared exports."""
 
 from __future__ import annotations
 
@@ -596,7 +596,7 @@ def main() -> int:
     try:
         validate_pair(args.tf, args.web)
     except (OSError, ValueError, KeyError, TypeError):
-        LOGGER.exception("PIX dataset validation failed")
+        LOGGER.exception("RMA dataset validation failed")
         return 1
     return 0
 

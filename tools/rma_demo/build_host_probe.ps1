@@ -1,5 +1,5 @@
 param(
-    [string]$ZigPath = '.tmp/pix_cpp_tools/ziglang/zig.exe'
+    [string]$ZigPath = '.tmp/rma_cpp_tools/ziglang/zig.exe'
 )
 $ErrorActionPreference = 'Stop'
 $rmaRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -26,7 +26,7 @@ try {
         '.tmp/rma_cjson.obj', '-lbcrypt', '-o', '.tmp/rma_data_probe.exe'
     )
     & $ZigPath @rmaArguments
-    if ($LASTEXITCODE -ne 0) { throw 'PIX native host compilation failed' }
+    if ($LASTEXITCODE -ne 0) { throw 'RMA native host compilation failed' }
     Write-Output 'PASS: built native probe from firmware storage/data/language sources'
 } finally {
     Pop-Location

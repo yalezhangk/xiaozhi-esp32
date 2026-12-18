@@ -28,7 +28,7 @@ enum class Word {
     Brand
 };
 const char* Tr(Word word, bool en) {
-    constexpr const char* zh[] = {"PIX 概览",        "12点测温",           "测点详情",
+    constexpr const char* zh[] = {"RMA 概览",        "12点测温",           "测点详情",
                                   "历史趋势",        "电子二维码",         "业务摘要",
                                   "正在加载数据…",   "数据不可用，请重试", "备用数据 / 历史不可用",
                                   "数字化中压开关柜"};
@@ -77,7 +77,7 @@ void UiView::Create(lv_obj_t* parent) {
     lv_obj_set_style_transform_pivot_y(brand_label_, 0, 0);
     lv_obj_set_style_transform_scale(brand_label_, 180, 0);
     lv_obj_set_style_text_color(brand_label_, lv_color_hex(0xF4F7F6), 0);
-    lv_label_set_text(brand_label_, "PIX · 12 kV");
+    lv_label_set_text(brand_label_, "RMA · 12 kV");
     ai_label_ = lv_label_create(root_);
     lv_obj_set_pos(ai_label_, 170, 3);
     lv_obj_set_width(ai_label_, 110);
@@ -133,7 +133,7 @@ void UiView::Create(lv_obj_t* parent) {
         lv_label_set_text(object, value);
         return object;
     };
-    label("PIX 12kV", 8, 6, 110, 0xF4F7F6);
+    label("RMA 12kV", 8, 6, 110, 0xF4F7F6);
     standby_status_ = label("AI 离线", 214, 6, 98, 0xA9B9BE);
     auto ring = lv_obj_create(standby_);
     Plain(ring);
@@ -171,7 +171,7 @@ void UiView::ShowStandby(bool listening, bool online, bool english, const lv_fon
                                    : (english ? "Say the wake word" : "请说唤醒词"));
     set_text(standby_title_, listening ? (english ? "I'm here. Go ahead." : "我在，请讲")
                                     : (english ? "Hello, Baiying" : "你好，百应"));
-    set_text(standby_tagline_, english ? "Smart PIX assistant" : "AI 智能运维助手");
+    set_text(standby_tagline_, english ? "Smart RMA assistant" : "AI 智能运维助手");
     set_text(standby_footer_, listening ? (english ? "Listening" : "正在聆听")
                                      : (english ? "Waiting to wake" : "等待唤醒"));
 }
@@ -226,7 +226,7 @@ void UiView::UpdateHeader(DeviceState state, bool thinking, const char* network_
         lv_obj_set_style_text_font(brand_label_, header_font, 0);
         header_text_font_ = header_font;
     }
-    const char* brand = en_ ? "PIX 12 kV" : "PIX · 12 kV";
+    const char* brand = en_ ? "RMA 12 kV" : "RMA · 12 kV";
     if (std::strcmp(lv_label_get_text(brand_label_), brand) != 0)
         lv_label_set_text(brand_label_, brand);
     const uint32_t color = std::strcmp(text, en_ ? "OFFLINE" : "离线") != 0 &&
@@ -527,9 +527,9 @@ void UiView::Show(const UiModel& model, const cJSON* result, const lv_font_t* te
     Hide(false);
     if (model.page == Page::Brand) {
         lv_label_set_text(title_, "Schneider Electric");
-        Label(18, 28, 280, "Smart PIX", &font_noto_sans_basic_30_4);
+        Label(18, 28, 280, "Smart RMA", &font_noto_sans_basic_30_4);
         Label(18, 82, 280, Tr(Word::Brand, en_));
-        Label(18, 126, 280, "PIX · 12 kV", &lv_font_montserrat_14);
+        Label(18, 126, 280, "RMA · 12 kV", &lv_font_montserrat_14);
         return;
     }
     if (model.page == Page::Passport) {
@@ -1247,7 +1247,7 @@ void UiView::Passport(const UiModel& model, const cJSON* result) {
             lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_RIGHT, 0);
         return label;
     };
-    Label(8, 10, 120, "PIX", &font_noto_sans_basic_30_4, 0xEDF6F8);
+    Label(8, 10, 120, "RMA", &font_noto_sans_basic_30_4, 0xEDF6F8);
     small(8, 45, 220, "Air Insulated Switchgear", &lv_font_montserrat_14, 0xA6BBC2, 145);
     constexpr const char* names_zh[] = {"额定电压", "额定电流", "短路开断电流", "额定频率",
                                         "设备编号"};

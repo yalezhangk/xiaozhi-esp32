@@ -76,11 +76,11 @@ class UiTests(unittest.TestCase):
                     self.assertEqual(state["page"], "passport")
         result = self.probe.query("get_environment", tick=0)
         result["ui_page"] = "environment"
-        result["passport"] = {"url": "https://example.invalid/pix/"}
+        result["passport"] = {"url": "https://example.invalid/rma/"}
         self.probe.query("__ui", action="accept", payload=result)
         state = self.probe.query("__ui", action="select", page="passport")
         parsed = urlsplit(state["url"])
-        self.assertEqual(state["url"], "http://106.15.190.13:8080/nameplate/pix/")
+        self.assertEqual(state["url"], "http://106.15.190.13:8080/nameplate/rma/")
         self.assertNotIn("p", parse_qs(parsed.query))
 
     def test_full_button_chain_wraps_and_is_reversible(self) -> None:
@@ -209,7 +209,7 @@ class UiTests(unittest.TestCase):
             "get_history", point="T08", period="6m", tick=42
         )
         result["ui_page"], result["ui_period"] = "history", "6m"
-        result["passport"] = {"url": "https://example.invalid/pix/?v=ignored"}
+        result["passport"] = {"url": "https://example.invalid/rma/?v=ignored"}
         self.probe.query("__ui", action="accept", payload=result)
         self.probe.query("__ui", action="select", page="passport")
         result["ui_page"] = "passport"
@@ -227,7 +227,7 @@ class UiTests(unittest.TestCase):
         result["ui_fixed"] = True
         state = self.probe.query("__ui", action="accept", payload=result)
         self.assertEqual(
-            state["url"], "http://106.15.190.13:8080/nameplate/pix/"
+            state["url"], "http://106.15.190.13:8080/nameplate/rma/"
         )
 
     def test_unconfigured_and_unsafe_link_produce_no_qr(self) -> None:
@@ -246,7 +246,7 @@ class UiTests(unittest.TestCase):
             self.assertEqual(state["url"], "")
 
     def test_confirmed_static_passport_entry_is_exact(self) -> None:
-        entry = "http://106.15.190.13:8080/nameplate/pix/"
+        entry = "http://106.15.190.13:8080/nameplate/rma/"
         for language in ("zh-CN", "en"):
             with self.subTest(language=language):
                 result = self.probe.query(
@@ -271,7 +271,7 @@ class UiTests(unittest.TestCase):
                      "status": "fallback"},
         )
         self.assertEqual(
-            state["url"], "http://106.15.190.13:8080/nameplate/pix/"
+            state["url"], "http://106.15.190.13:8080/nameplate/rma/"
         )
 
     def test_legacy_asset_pages_use_the_single_fixed_passport(self) -> None:
@@ -282,13 +282,13 @@ class UiTests(unittest.TestCase):
                 state = self.probe.query("__ui", action="accept", payload=result)
                 self.assertEqual(state["page"], "passport")
                 self.assertEqual(
-                    state["url"], "http://106.15.190.13:8080/nameplate/pix/"
+                    state["url"], "http://106.15.190.13:8080/nameplate/rma/"
                 )
 
     def test_passport_keeps_all_three_history_points(self) -> None:
         result = self.probe.query("get_history", point="lower", period="6m")
         result["ui_page"], result["ui_period"] = "history", "6m"
-        result["passport"] = {"url": "https://example.invalid/pix/"}
+        result["passport"] = {"url": "https://example.invalid/rma/"}
         self.probe.query("__ui", action="accept", payload=result)
         state = self.probe.query("__ui", action="select", page="passport")
         query = parse_qs(urlsplit(state["url"]).query)

@@ -1,5 +1,7 @@
 # PIX 中压开关柜嵌入式 UI 整体重构任务
 
+> 历史档案：本文保留原 PIX 演示阶段的需求或验收事实，仅供追溯；当前 RMA 实现以源码、`DATA_CONTRACT.md` 和 `xiaozhi_ai_prompt.md` 为准。
+
 现有板端、TF 数据、语音路由及 `KEY0`～`KEY3` 按键的实施适配，见 [RMA_DEMO_NEW_UI_ADAPTATION.md](RMA_DEMO_NEW_UI_ADAPTATION.md)。按键映射须经 V1.4 实机核验后启用。
 
 ## 1. 项目背景

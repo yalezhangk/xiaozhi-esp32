@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "dataset_version": "phase0-01",
-  "device_id": "PIX-AH01",
+  "device_id": "RM AirSet-AH01",
   "scene_id": "thermal",
   "snapshot_id": "phase0-fixed",
   "demo": true,
