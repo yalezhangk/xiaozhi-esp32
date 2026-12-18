@@ -39,7 +39,7 @@ location ^~ /nameplate/ {
 │   ├── data.mjs
 │   ├── home-assets.mjs
 │   ├── assets/pix-cabinet.webp
-│   ├── tools/pix_demo/snapshot.mjs
+│   ├── tools/rma_demo/snapshot.mjs
 │   └── web/versions/pix-demo-20261211-v9/...
 └── <其他柜型>/index.html
 ```
@@ -93,7 +93,7 @@ sudo nginx -t && sudo systemctl reload nginx
 
 curl -I http://127.0.0.1:8080/nameplate/pix/app.mjs
 curl -I http://127.0.0.1:8080/nameplate/pix/data.mjs
-curl -I http://127.0.0.1:8080/nameplate/pix/tools/pix_demo/snapshot.mjs
+curl -I http://127.0.0.1:8080/nameplate/pix/tools/rma_demo/snapshot.mjs
 ```
 
 三项均须返回 JavaScript MIME 类型（推荐 `text/javascript`，`application/javascript` 也能用于当前浏览器）。然后在浏览器强制刷新页面。若仍有错误，检查下一条 Console/Network 报错与对应 URL 的 HTTP 状态。
@@ -123,7 +123,7 @@ sudo mkdir -p "$STAGE_DIR"
 sudo unzip -q pix_v9_site_deploy.zip -d "$STAGE_DIR"
 test -f "$STAGE_DIR/index.html"
 test -f "$STAGE_DIR/web/versions/pix-demo-20261211-v9/manifest.json"
-test -f "$STAGE_DIR/tools/pix_demo/snapshot.mjs"
+test -f "$STAGE_DIR/tools/rma_demo/snapshot.mjs"
 ```
 
 核对目录权限与 Web 服务用户读取权限。在原站点配置允许的前提下，先用临时映射或本机 `curl` 检查暂存目录。确认后使用服务器现有发布方式切换 `/nameplate/pix/` 到暂存目录；若是目录式部署，可在维护窗口使用原子改名，但必须结合现有配置确定顺序。

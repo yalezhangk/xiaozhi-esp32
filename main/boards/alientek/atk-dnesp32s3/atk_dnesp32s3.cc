@@ -7,7 +7,7 @@
 #include "i2c_device.h"
 #include "led/single_led.h"
 #include "esp_video.h"
-#include "pix_phase0.h"
+#include "rma_phase0.h"
 
 #include <esp_log.h>
 #include <esp_lcd_panel_vendor.h>
@@ -19,7 +19,7 @@
 #define TAG "atk_dnesp32s3"
 
 // Keep the common Button wrapper's single multiple-click callback unchanged.
-class PixBootButton : public Button {
+class RmaBootButton : public Button {
 public:
     using Button::Button;
     void OnDemoClick(std::function<void()> callback, uint8_t clicks) {
@@ -70,8 +70,8 @@ public:
 class atk_dnesp32s3 : public WifiBoard {
 private:
     i2c_master_bus_handle_t i2c_bus_;
-    PixBootButton boot_button_;
-    PixPhase0Display* display_;
+    RmaBootButton boot_button_;
+    RmaPhase0Display* display_;
     XL9555* xl9555_;
     EspVideo* camera_;
 
@@ -123,14 +123,14 @@ private:
         mount.format_if_mount_failed = false;
         mount.max_files = 1;
         sdmmc_card_t* card = nullptr;
-        esp_err_t result = esp_vfs_fat_sdspi_mount(kPixTfMountPath, &host, &device, &mount, &card);
+        esp_err_t result = esp_vfs_fat_sdspi_mount(kRmaTfMountPath, &host, &device, &mount, &card);
         if (result != ESP_OK) {
             gpio_set_level(TF_CS_PIN, 1);
             gpio_set_direction(TF_CS_PIN, GPIO_MODE_OUTPUT);
-            ESP_LOGW("PixPhase0", "TF mount failed: %s", esp_err_to_name(result));
+            ESP_LOGW("RmaPhase0", "TF mount failed: %s", esp_err_to_name(result));
             return;
         }
-        ESP_LOGI("PixPhase0", "TF mounted at %s", kPixTfMountPath);
+        ESP_LOGI("RmaPhase0", "TF mounted at %s", kRmaTfMountPath);
     }
 
     void InitializeButtons() {
@@ -183,7 +183,7 @@ private:
         esp_lcd_panel_invert_color(panel, DISPLAY_BACKLIGHT_OUTPUT_INVERT);
         esp_lcd_panel_swap_xy(panel, DISPLAY_SWAP_XY); 
         esp_lcd_panel_mirror(panel, DISPLAY_MIRROR_X, DISPLAY_MIRROR_Y);
-        display_ = new PixPhase0Display(panel_io, panel,
+        display_ = new RmaPhase0Display(panel_io, panel,
                                     DISPLAY_WIDTH, DISPLAY_HEIGHT, DISPLAY_OFFSET_X, DISPLAY_OFFSET_Y, DISPLAY_MIRROR_X, DISPLAY_MIRROR_Y, DISPLAY_SWAP_XY);
     }
 

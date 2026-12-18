@@ -1,6 +1,6 @@
-# Schneider SE 中压 PIX 柜型 AI 智能语音助手
+# RM AirSeT AI 智能语音助手（工程命名重构阶段）
 
-本仓库基于 [XiaoZhi ESP32](https://github.com/78/xiaozhi-esp32) 开源语音助手固件，当前分支的未提交改动主要用于 Schneider Electric（SE）中压 PIX 柜型的 AI 智能语音助手演示。
+本仓库基于 [XiaoZhi ESP32](https://github.com/78/xiaozhi-esp32) 开源语音助手固件。当前 RMA 分支复用原 PIX 演示实现；板级业务源码、工具和文档目录已改用 `rma` 命名。下文的 PIX 业务描述、设备编号、模拟值、UI 文案、提示词及对外 `self.pix.*` 接口仍是原演示内容，尚未进行 RM AirSeT 业务适配。
 
 设备以 ESP32-S3 为主控，将语音交互、柜内运行数据、MCP 工具和 320×240 LCD 界面连接成一条完整链路：用户通过语音询问柜体状态，云端 AI 负责理解问题并选择设备侧 MCP 工具，设备从 TF 卡数据包或 Flash 备用数据中读取结果，同时在 LCD 和语音回复中呈现。
 
@@ -57,13 +57,13 @@ main/boards/alientek/atk-dnesp32s3/
 
 ```powershell
 py -3 -m venv .venv
-& .\.venv\Scripts\python.exe -m pip install -r tools\pix_demo\requirements.txt
+& .\.venv\Scripts\python.exe -m pip install -r tools\rma_demo\requirements.txt
 ```
 
 在仓库根目录打开 PowerShell。本项目提供的环境脚本使用本机的 `C:/esp/v6.1/esp-idf` 和 `C:/Espressif/tools`；如果安装位置不同，先按 ESP-IDF 官方方式导出环境，不要运行此脚本。在已导出环境的同一个终端检查版本并执行下文命令：
 
 ```powershell
-. ./tools/pix_demo/enter_build_env.ps1
+. ./tools/rma_demo/enter_build_env.ps1
 & ./.venv/Scripts/python.exe (Join-Path $env:IDF_PATH 'tools/idf.py') --version
 ```
 
@@ -146,7 +146,7 @@ New-Item -ItemType Directory -Force .tmp | Out-Null
 PIX 完整历史和场景数据不直接编译进固件，而是以版本化数据包放在 TF 卡：
 
 ```text
-/sdcard/pix_demo/
+/sdcard/rma_demo/
 ├── CURRENT
 └── versions/
     └── <dataset_version>/
@@ -157,17 +157,17 @@ PIX 完整历史和场景数据不直接编译进固件，而是以版本化数�
 
 数据生成、校验、复制、切换和回滚说明见：
 
-- [PIX 数据契约](docs/pix_demo/DATA_CONTRACT.md)
-- [TF 数据包交付与回滚](docs/pix_demo/TF_PACKAGE_GUIDE.md)
+- [PIX 数据契约](docs/rma_demo/DATA_CONTRACT.md)
+- [TF 数据包交付与回滚](docs/rma_demo/TF_PACKAGE_GUIDE.md)
 
 典型的本地主机数据生成和测试命令如下：
 
 ```powershell
 # 生成到新的临时目录，避免覆盖已有包
-& .\.venv\Scripts\python.exe tools\pix_demo\generate_data.py --output .tmp\pix-reproduction
+& .\.venv\Scripts\python.exe tools\rma_demo\generate_data.py --output .tmp\rma-reproduction
 
 # 运行 PIX 主机测试
-& .\.venv\Scripts\python.exe -m unittest discover -s tests\pix_demo -v
+& .\.venv\Scripts\python.exe -m unittest discover -s tests\rma_demo -v
 ```
 
 实际 TF 卡操作必须先备份卡内内容，并确认目标盘符；工具不会替代人工确认，也不应把未经验证的盘符直接作为写入目标。生成的 `pix_generated` 头文件属于工具输出，不要手工编辑。
@@ -189,10 +189,10 @@ PIX 完整历史和场景数据不直接编译进固件，而是以版本化数�
 主机侧 PIX 测试：
 
 ```powershell
-& .\.venv\Scripts\python.exe -m unittest discover -s tests\pix_demo -v
+& .\.venv\Scripts\python.exe -m unittest discover -s tests\rma_demo -v
 ```
 
-涉及数据包时，还应按照 [DATA_CONTRACT.md](docs/pix_demo/DATA_CONTRACT.md) 执行数据完整性、manifest、C++ 向量和固件备用数据检查。
+涉及数据包时，还应按照 [DATA_CONTRACT.md](docs/rma_demo/DATA_CONTRACT.md) 执行数据完整性、manifest、C++ 向量和固件备用数据检查。
 
 代码格式检查使用仓库的 `.clang-format`，只格式化本次修改的 C/C++ 文件：
 
@@ -204,11 +204,11 @@ clang-format --dry-run -Werror <touched-files>
 
 ## 相关文档
 
-- [PIX 产品需求](docs/pix_demo/PIX_DEMO_PRD.md)
-- [PIX 技术架构](docs/pix_demo/PIX_DEMO_ARCHITECTURE.md)
-- [PIX 新 UI 设计](docs/pix_demo/PIX_DEMO_NEW_UI.md)
-- [PIX UI 与当前板型适配](docs/pix_demo/PIX_DEMO_NEW_UI_ADAPTATION.md)
-- [PIX 验收用例](docs/pix_demo/PIX_DEMO_ACCEPTANCE.md)
+- [PIX 产品需求（历史基线）](docs/rma_demo/RMA_DEMO_PRD.md)
+- [PIX 技术架构（历史基线）](docs/rma_demo/RMA_DEMO_ARCHITECTURE.md)
+- [PIX 新 UI 设计（历史基线）](docs/rma_demo/RMA_DEMO_NEW_UI.md)
+- [PIX UI 与当前板型适配（历史基线）](docs/rma_demo/RMA_DEMO_NEW_UI_ADAPTATION.md)
+- [PIX 验收用例（历史基线）](docs/rma_demo/RMA_DEMO_ACCEPTANCE.md)
 - [自定义板型指南](docs/custom-board.md)
 - [MCP 协议](docs/mcp-protocol.md)
 - [WebSocket 协议](docs/websocket.md)
@@ -220,9 +220,9 @@ clang-format --dry-run -Werror <touched-files>
 main/                         # XiaoZhi 核心、音频、协议和设备状态机
 main/boards/                  # 板型实现；PIX 当前位于 alientek/atk-dnesp32s3
 scripts/build.py              # 统一板型构建入口
-tools/pix_demo/               # PIX 数据生成、校验和打包工具
-tests/pix_demo/               # PIX 主机测试和渲染测试
-docs/pix_demo/                # PIX 需求、架构、数据和验收文档
+tools/rma_demo/               # PIX 数据生成、校验和打包工具
+tests/rma_demo/               # PIX 主机测试和渲染测试
+docs/rma_demo/                # PIX 需求、架构、数据和验收文档
 ```
 
 ## 许可证

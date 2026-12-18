@@ -1,4 +1,4 @@
-import { snapshot } from './tools/pix_demo/snapshot.mjs';
+import { snapshot } from './tools/rma_demo/snapshot.mjs';
 
 export const VERSION = 'pix-demo-20261211-v9';
 export const PAGES = ['home', 'nameplate', 'monitoring', 'history', 'alarms', 'reports', 'maintenance', 'documents'];

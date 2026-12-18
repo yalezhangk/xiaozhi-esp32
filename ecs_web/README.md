@@ -11,7 +11,7 @@
 - `index.html`、`styles.css`、`home.css`、`app.mjs`、`data.mjs`、`home-assets.mjs`：网页源码。主页采用用户指定的 `Downloads/index.html` 样式，数值来自 v9 数据包。
 - `assets/pix-cabinet.webp`：从用户指定主页提取的 PIX 柜体图片。
 - `web/versions/pix-demo-20261211-v9/`：原样保留的 v9 数据包。
-- `tools/pix_demo/snapshot.mjs`：确定性快照算法。
+- `tools/rma_demo/snapshot.mjs`：确定性快照算法。
 - `PROMPT.md`、`LOCAL_DEVELOPMENT_PROMPT.md`、`DATA_CONTRACT.md`、`existing-index.html`：开发交接资料；不要放进公网站点根目录。
 - `pix_demo_ecs_handoff_v9.zip`：原始交接包，不含本次网页代码。
 - `pix_v9_site_deploy.zip`：仅含网页上线所需文件；制作后核对压缩包清单。

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { parseRoute, routeHref, measured, activeAlarms, mediaPath, VERSION } from '../data.mjs';
-import { snapshot } from '../tools/pix_demo/snapshot.mjs';
+import { snapshot } from '../tools/rma_demo/snapshot.mjs';
 
 const root = new URL(`../web/versions/${VERSION}/`, import.meta.url);
 const read = async path => JSON.parse(await readFile(fileURLToPath(new URL(path, root)), 'utf8'));

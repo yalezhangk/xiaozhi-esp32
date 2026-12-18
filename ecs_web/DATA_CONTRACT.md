@@ -4,20 +4,20 @@
 
 ## 固定输入与可复现命令
 
-输入为 `tools/pix_demo/demo_config.json`。默认版本 `pix-demo-20261211-v9`，种子 `20261208`，算法 `demo-model-3`。历史为北京时间 `[2026-06-11 00:00:00, 2026-12-11 00:00:00)`，183 个日历日，17,568 个 15 分钟时刻/场景。UTC epoch 为文件中的唯一时间编码；展示时采用 `Asia/Shanghai`。最后历史采样时间为 2026-12-10 23:45:00 +08:00。六个月按每月 11 日划分，不能替换成固定 180 天。
+输入为 `tools/rma_demo/demo_config.json`。默认版本 `pix-demo-20261211-v9`，种子 `20261208`，算法 `demo-model-3`。历史为北京时间 `[2026-06-11 00:00:00, 2026-12-11 00:00:00)`，183 个日历日，17,568 个 15 分钟时刻/场景。UTC epoch 为文件中的唯一时间编码；展示时采用 `Asia/Shanghai`。最后历史采样时间为 2026-12-10 23:45:00 +08:00。六个月按每月 11 日划分，不能替换成固定 180 天。
 
 仓库根目录 PowerShell：
 
 ```powershell
-& ./.venv/Scripts/python.exe tools/pix_demo/generate_data.py
+& ./.venv/Scripts/python.exe tools/rma_demo/generate_data.py
 ```
 
-该命令生成并全量校验 TF/Web 包及备用数据。只使用已有项目虚拟环境和 Pydantic 2；不连接串口、卡或服务器。运行时依赖见 `tools/pix_demo/requirements.txt`。目标版本目录存在时拒绝覆盖，失败的半包不能激活。复现时使用新目录，例如 `--output .tmp/pix-reproduction`；修改数据时使用新 `dataset_version`。
+该命令生成并全量校验 TF/Web 包及备用数据。只使用已有项目虚拟环境和 Pydantic 2；不连接串口、卡或服务器。运行时依赖见 `tools/rma_demo/requirements.txt`。目标版本目录存在时拒绝覆盖，失败的半包不能激活。复现时使用新目录，例如 `--output .tmp/pix-reproduction`；修改数据时使用新 `dataset_version`。
 
 仅在准备新固件基线时，显式刷新编入固件的最小备用头文件：
 
 ```powershell
-& ./.venv/Scripts/python.exe tools/pix_demo/generate_data.py --output .tmp/pix-firmware-input --firmware-header main/boards/alientek/atk-dnesp32s3/pix_generated/pix_fallback.h
+& ./.venv/Scripts/python.exe tools/rma_demo/generate_data.py --output .tmp/pix-firmware-input --firmware-header main/boards/alientek/atk-dnesp32s3/rma_generated/rma_fallback.h
 ```
 
 兼容数据包更新不需要执行 `--firmware-header`，也不需要重新编译/烧录；固件原有备用快照会保留其原数据版本。生成头文件禁止手工修改。
@@ -134,12 +134,12 @@ golden_vectors 含 2 场景 × tick(0,1,42,max_tick) × 两语言，共 16 条�
 ## 复验
 
 ```powershell
-. ./tools/pix_demo/enter_build_env.ps1
-& ./.venv/Scripts/python.exe tools/pix_demo/validate_dataset.py --tf dist/pix_demo_tf/pix_demo/versions/pix-demo-20261208-v1 --web dist/pix_demo_web/versions/pix-demo-20261208-v1
-& ./.venv/Scripts/python.exe -m unittest discover -s tests/pix_demo -v
-& ./.venv/Scripts/python.exe tools/pix_demo/check_cpp_vectors.py dist/pix_demo_tf/pix_demo/versions/pix-demo-20261208-v1
-node tests/pix_demo/check_snapshots.mjs dist/pix_demo_tf/pix_demo/versions/pix-demo-20261208-v1
-& ./.venv/Scripts/python.exe tools/pix_demo/check_firmware.py --app build/xiaozhi.bin --fallback dist/pix_demo_firmware/fallback.json --output .tmp/pix-firmware-resource-check.json
+. ./tools/rma_demo/enter_build_env.ps1
+& ./.venv/Scripts/python.exe tools/rma_demo/validate_dataset.py --tf dist/pix_demo_tf/pix_demo/versions/pix-demo-20261208-v1 --web dist/pix_demo_web/versions/pix-demo-20261208-v1
+& ./.venv/Scripts/python.exe -m unittest discover -s tests/rma_demo -v
+& ./.venv/Scripts/python.exe tools/rma_demo/check_cpp_vectors.py dist/pix_demo_tf/pix_demo/versions/pix-demo-20261208-v1
+node tests/rma_demo/check_snapshots.mjs dist/pix_demo_tf/pix_demo/versions/pix-demo-20261208-v1
+& ./.venv/Scripts/python.exe tools/rma_demo/check_firmware.py --app build/xiaozhi.bin --fallback dist/pix_demo_firmware/fallback.json --output .tmp/pix-firmware-resource-check.json
 ```
 
 主机测试使用仓库 `.tmp` 临时目录，含完整重新生成、manifest 逐字节可复现、两个版本独立安装/切换/回滚、坏包拒绝及原目录其他文件保留。实际 TF 操作见 `TF_PACKAGE_GUIDE.md`；硬件、音频、云端、LCD、ECS、FAT 断电恢复均须在对应阶段另行实测。
