@@ -24,6 +24,7 @@ from contract import (
     metric,
     read_bin,
     read_json,
+    schemas,
     snapshot,
     write_bin,
 )
@@ -167,6 +168,20 @@ class ContractTests(unittest.TestCase):
     def test_snapshot_identity_language_missing_and_bounds(self) -> None:
         baseline = read_json(DATA / "scenarios/normal/baseline.json")
         original = copy.deepcopy(baseline)
+        gas = baseline["data"]["gas"]
+        self.assertEqual(gas, {
+            "gas_temperature": 2800,
+            "gas_pressure": 1438,
+            "gas_pressure_p20": 1400,
+            "gas_density": 166,
+            "gas_status": 1,
+        })
+        history = read_bin(
+            DATA / "scenarios/normal/history/gas-2026-11.bin", schemas()["gas"]
+        )[2]
+        self.assertEqual(history[-1], [gas[field.name] for field in schemas()["gas"]])
+        self.assertTrue(all(2000 <= row[0] <= 3500 and 1390 <= row[2] <= 1410
+                            and 165 <= row[3] <= 168 for row in history))
         pd = baseline["data"]["pd"]
         for suffix in ("mean_24h_pc", "peak_24h_pc"):
             self.assertEqual(
@@ -184,6 +199,15 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(zh["as_of"], baseline["as_of"] + 42 * 30)
         for tick in (0, 1, 42, CONFIG.max_tick):
             current = snapshot(baseline, CONFIG, tick, "zh-CN")["data"]
+            current_gas = current["gas"]
+            temperature_c = current_gas["gas_temperature"] / 100
+            p20_bar = current_gas["gas_pressure_p20"] / 1000
+            self.assertLessEqual(abs(current_gas["gas_pressure"] / 1000 -
+                                     p20_bar * (273.15 + temperature_c) / 293.15),
+                                 0.0005)
+            self.assertLessEqual(abs(current_gas["gas_density"] / 100 -
+                                     p20_bar * 100000 / (287.05 * 293.15)),
+                                 0.005)
             for point in range(1, 13):
                 key = f"T{point:02d}.temperature_c"
                 self.assertLessEqual(

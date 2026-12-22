@@ -236,6 +236,25 @@ class BoardDataTests(unittest.TestCase):
             self.assertNotIn("A.mean_24h_pc", phase_b["data"])
             self.assertNotIn("C.mean_24h_pc", phase_b["data"])
 
+    def test_gas_tool_matches_overview_and_history(self) -> None:
+        baseline = read_json(SOURCE / "scenarios/normal/baseline.json")
+        for tick in (0, 42, CONFIG.max_tick):
+            expected = snapshot(baseline, CONFIG, tick, "zh-CN")["data"]["gas"]
+            gas = self.probe.query("get_gas_pressure_status", scene="normal", tick=tick)
+            overview = self.probe.query("get_overview", scene="normal", tick=tick)
+            self.assertEqual(gas["status"], "ok", gas)
+            self.assertEqual(gas["data"], overview["data"]["gas"])
+            self.assertEqual(gas["data"]["gas_status"], "normal")
+            for field in schemas()["gas"][:-1]:
+                self.assertAlmostEqual(
+                    gas["data"][field.name], expected[field.name] / field.scale
+                )
+        history = self.probe.query(
+            "get_history", scene="normal", module="gas",
+            metric="gas_pressure_p20", period="24h"
+        )
+        self.assertEqual(history["status"], "ok", history)
+
     def test_bmm_rm_sections_share_event_bound_values(self) -> None:
         baseline = read_json(SOURCE / "scenarios/normal/baseline.json")
         for language in ("zh-CN", "en"):

@@ -13,6 +13,7 @@ enum class Page {
     Thermal,
     Detail,
     Environment,
+    Gas,
     Breaker,
     BreakerEvent,
     BreakerGeometry,

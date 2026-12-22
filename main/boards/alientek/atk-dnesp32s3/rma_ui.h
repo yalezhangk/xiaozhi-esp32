@@ -33,6 +33,7 @@ private:
     void SetOverviewLabel(size_t index, const std::string& text, uint32_t color);
     void Thermal(const cJSON* data, bool fallback = false);
     void Environment(const cJSON* data);
+    void Gas(const cJSON* data);
     void Mechanics(const cJSON* data);
     void MechanicsEvents(const cJSON* data);
     void Coils(const cJSON* data);
@@ -64,15 +65,15 @@ private:
     lv_obj_t* wifi_label_ = nullptr;
     lv_obj_t* overview_ = nullptr;
     lv_obj_t* health_arc_ = nullptr;
-    lv_obj_t* life_bar_ = nullptr;
+    lv_obj_t* gas_unit_label_ = nullptr;
+    lv_obj_t* gas_status_label_ = nullptr;
     std::array<lv_obj_t*, 20> overview_labels_{};
     std::array<uint32_t, 20> overview_colors_{};
     uint32_t arc_color_ = 0;
-    uint32_t bar_color_ = 0;
     uint32_t ai_color_ = 0;
     const lv_font_t* header_text_font_ = nullptr;
     const lv_font_t* header_icon_font_ = nullptr;
-    std::array<lv_obj_t*, 9> page_dots_{};
+    std::array<lv_obj_t*, 10> page_dots_{};
     const lv_font_t* font_ = nullptr;
     bool en_ = false;
     Page rendered_page_ = Page::Count;

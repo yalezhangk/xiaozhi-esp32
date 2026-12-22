@@ -43,14 +43,18 @@ class UiTests(unittest.TestCase):
             state["page"], "environment"
         )
         state = self.probe.query("__ui", action="next")
+        self.assertEqual(state["page"], "gas")
+        self.assertEqual(state["query_tool"], "get_gas_pressure_status")
+        state = self.probe.query("__ui", action="next")
         self.assertEqual(state["page"], "breaker")
         self.assertEqual(
-            self.probe.query("__ui", action="back")["page"], "environment"
+            self.probe.query("__ui", action="back")["page"], "gas"
         )
 
     def test_all_business_routes_and_snapshot_context(self) -> None:
         routes = {
             "environment": "get_environment",
+            "gas": "get_gas_pressure_status",
             "breaker": "get_breaker",
             "breaker_event": "get_breaker",
             "breaker_geometry": "get_breaker",
@@ -86,11 +90,11 @@ class UiTests(unittest.TestCase):
     def test_full_button_chain_wraps_and_is_reversible(self) -> None:
         self.probe.query("__ui", action="select", page="overview")
         seen = ["overview"]
-        for _ in range(8):
+        for _ in range(9):
             state = self.probe.query("__ui", action="next")
             self.assertNotIn(state["page"], seen)
             seen.append(state["page"])
-        self.assertEqual(seen, ["overview", "thermal", "environment", "breaker",
+        self.assertEqual(seen, ["overview", "thermal", "environment", "gas", "breaker",
                                 "breaker_coils", "protection", "pd", "alarms", "passport"])
         self.assertEqual(seen[-1], "passport")
         self.assertEqual(
@@ -162,6 +166,23 @@ class UiTests(unittest.TestCase):
         self.assertEqual(state["history_metric"], "ambient_c")
         self.assertEqual(state["query_module"], "environment")
         self.assertEqual(state["query_metric"], "ambient_c")
+        self.assertEqual(state["query_point"], "")
+        self.assertEqual(self.probe.query("__ui", action="next")["page"], "breaker")
+
+    def test_gas_history_keeps_gas_metric_and_navigation(self) -> None:
+        history = self.probe.query(
+            "get_history", module="gas", metric="gas_pressure_p20",
+            period="24h", tick=0,
+        )
+        self.assertEqual(history["status"], "ok")
+        history["ui_page"] = "history"
+        history["ui_module"] = "gas"
+        history["ui_period"] = "24h"
+        state = self.probe.query("__ui", action="accept", payload=history)
+        self.assertEqual(state["history_module"], "gas")
+        self.assertEqual(state["history_metric"], "gas_pressure_p20")
+        self.assertEqual(state["query_module"], "gas")
+        self.assertEqual(state["query_metric"], "gas_pressure_p20")
         self.assertEqual(state["query_point"], "")
         self.assertEqual(self.probe.query("__ui", action="next")["page"], "breaker")
 

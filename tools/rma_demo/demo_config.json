@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "dataset_version": "rma-demo-20261218-v9-bmm-rm",
+  "dataset_version": "rma-demo-20261218-v10-zmj60r",
   "generator_version": "1.0.0",
-  "algorithm_version": "demo-model-5-bmm-rm",
+  "algorithm_version": "demo-model-6-zmj60r",
   "device_id": "RM AirSet-AH01",
   "seed": 20261208,
   "timezone": "Asia/Shanghai",

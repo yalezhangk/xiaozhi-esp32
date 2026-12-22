@@ -28,7 +28,10 @@ class DemoConfig(StrictModel):
     schema_version: Literal[1]
     dataset_version: str = Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
     generator_version: Literal["1.0.0"]
-    algorithm_version: Literal["demo-model-1", "demo-model-2", "demo-model-3", "demo-model-4", "demo-model-5-bmm-rm"]
+    algorithm_version: Literal[
+        "demo-model-1", "demo-model-2", "demo-model-3", "demo-model-4",
+        "demo-model-5-bmm-rm", "demo-model-6-zmj60r"
+    ]
     device_id: Literal["RM AirSet-AH01"]
     seed: int = Field(strict=True, ge=0, le=2147483647)
     timezone: Literal["Asia/Shanghai"]
@@ -253,6 +256,13 @@ def schemas() -> dict[str, list[Metric]]:
             metric("opening_time_ms", "ms", 10, 0, 10000),
             metric("closing_time_ms", "ms", 10, 0, 10000),
         ],
+        "gas": [
+            metric("gas_temperature", "°C", 100, 0, 10000),
+            metric("gas_pressure", "bar abs.", 1000, 0, 5000),
+            metric("gas_pressure_p20", "bar abs.", 1000, 0, 5000),
+            metric("gas_density", "kg/m³", 100, 0, 500),
+            metric("gas_status", "enum", 1, 0, 1),
+        ],
     }
 
 
@@ -422,4 +432,13 @@ def snapshot(
                 pd[noise_key] += (
                     tick * 5 + (index + 1) * 3 + config.seed
                 ) % 7 - 3
+        gas = result["data"]["gas"]
+        temperature = 2800 + (tick * 7 + config.seed) % 301 - 150
+        p20 = 1400 + (tick * 3 + config.seed) % 21 - 10
+        gas["gas_temperature"] = temperature
+        gas["gas_pressure_p20"] = p20
+        gas["gas_pressure"] = round(p20 * (273.15 + temperature / 100) / 293.15)
+        gas["gas_density"] = round(
+            (p20 / 1000) * 100000 / (287.05 * 293.15) * 100
+        )
     return result

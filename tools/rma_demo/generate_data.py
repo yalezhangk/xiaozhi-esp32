@@ -357,6 +357,16 @@ def histories(
             1,
             950 - day // 20,
         ]
+        # Absolute pressure; dry-air density uses the compensated 20 °C pressure.
+        gas_temperature = 2800 if index == config.count - 1 else round(
+            (27.5 + 7.5 * math.sin(angle - 0.3)) * 100
+        )
+        gas_p20 = 1400 if index == config.count - 1 else round(
+            1400 + 10 * math.sin(2 * math.pi * day / 37)
+        )
+        gas_pressure = round(gas_p20 * (273.15 + gas_temperature / 100) / 293.15)
+        gas_density = round((gas_p20 / 1000) * 100000 / (287.05 * 293.15) * 100)
+        gas = [gas_temperature, gas_pressure, gas_p20, gas_density, 1]
         currents = [
             round(1250 * load / 1000 * factor * 10)
             for factor in (0.99, 1.01, 1.0)
@@ -450,6 +460,7 @@ def histories(
             ("environment", environment),
             ("electrical", electrical),
             ("pd", pd_values),
+            ("gas", gas),
         ):
             rows[key].append(values)
         if index % 96 == 95:
@@ -458,7 +469,7 @@ def histories(
             key: dict(
                 zip([field.name for field in definitions[key]], rows[key][-1])
             )
-            for key in ("thermal", "environment", "electrical", "pd")
+            for key in ("thermal", "environment", "electrical", "pd", "gas")
         }
         conditions = active_conditions(last_data, mechanical)
         for module in list(alarms):
@@ -874,6 +885,11 @@ def generate(config: DemoConfig, output: Path) -> tuple[Path, Path]:
                     "Simulated condensation risk",
                 ),
                 ("charged", "储能状态", "Charging state"),
+                ("gas_temperature", "气体温度", "Gas temperature"),
+                ("gas_pressure", "实时压力", "Gas pressure"),
+                ("gas_pressure_p20", "P20压力", "P20 pressure"),
+                ("gas_density", "气体密度", "Gas density"),
+                ("gas_status", "气压状态", "Gas pressure status"),
                 ("opening_count", "分闸次数", "Opening count"),
                 ("closing_count", "合闸次数", "Closing count"),
                 ("charging_count", "储能次数", "Charging count"),
@@ -955,6 +971,7 @@ def generate(config: DemoConfig, output: Path) -> tuple[Path, Path]:
                     "2": "high",
                 },
                 "pd_type": {"0": "background", "1": "synthetic_internal_like"},
+                "gas_status": {"0": "unavailable", "1": "normal"},
             },
             "validity": "INT32_MIN is missing, including offline measurements; zero is valid",
             "statistics": "stored integer min/max/sum/count; physical mean=sum/count/scale",

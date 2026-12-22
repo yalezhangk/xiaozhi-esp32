@@ -5,7 +5,7 @@
 namespace rma_demo {
 struct MetricDef { const char* name; const char* unit; int scale; int32_t low; int32_t high; };
 struct ModuleDef { const char* name; const MetricDef* fields; size_t count; uint32_t interval; };
-inline constexpr char kSchemaSha256[] = "dc5b1ac1f4ec76e1c2697182d2951f7c5ed41cb57686fb4e2e6fc17ce4f96685";
+inline constexpr char kSchemaSha256[] = "ddb25d603b5236515f2d56470eba769c9bf4786458ffe4f455cf3e824f86bffe";
 inline constexpr char kProtectionFunctionsJson[] = R"rma(["50/51","50N/51N"])rma";
 inline constexpr MetricDef k_thermal[] = {
 {"T01.temperature_c", "°C", 10, -500, 2000},
@@ -187,11 +187,19 @@ inline constexpr MetricDef k_breaker_state[] = {
 {"opening_time_ms", "ms", 10, 0, 10000},
 {"closing_time_ms", "ms", 10, 0, 10000},
 };
+inline constexpr MetricDef k_gas[] = {
+{"gas_temperature", "°C", 100, 0, 10000},
+{"gas_pressure", "bar abs.", 1000, 0, 5000},
+{"gas_pressure_p20", "bar abs.", 1000, 0, 5000},
+{"gas_density", "kg/m³", 100, 0, 500},
+{"gas_status", "enum", 1, 0, 1},
+};
 inline constexpr ModuleDef kModules[] = {
 {"thermal", k_thermal, 120, 900},
 {"environment", k_environment, 7, 900},
 {"electrical", k_electrical, 18, 900},
 {"pd", k_pd, 18, 900},
 {"breaker_state", k_breaker_state, 7, 86400},
+{"gas", k_gas, 5, 900},
 };
 }  // namespace rma_demo

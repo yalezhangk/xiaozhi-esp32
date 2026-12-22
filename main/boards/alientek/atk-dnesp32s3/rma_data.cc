@@ -107,6 +107,16 @@ CJsonUniquePtr Physical(const cJSON* data, const ModuleDef& module) {
     Put(values.get(), "units", std::move(units));
     return values;
 }
+CJsonUniquePtr GasPhysical(const cJSON* data) {
+    auto gas = Physical(data, *Module("gas"));
+    if (gas) {
+        const bool normal = cJSON_IsNumber(Item(gas.get(), "gas_status")) &&
+                            Item(gas.get(), "gas_status")->valueint == 1;
+        cJSON_DeleteItemFromObjectCaseSensitive(gas.get(), "gas_status");
+        cJSON_AddStringToObject(gas.get(), "gas_status", normal ? "normal" : "unavailable");
+    }
+    return gas;
+}
 int Point(const std::string& value) {
     if (value.size() != 3 || value[0] != 'T' || value[1] < '0' || value[1] > '1' ||
         value[2] < '0' || value[2] > '9')
@@ -363,18 +373,35 @@ CJsonUniquePtr Data::Baseline(const Request& r) {
             auto noise = const_cast<cJSON*>(Item(pd, (prefix + ".noise_pc").c_str()));
             auto repetition = const_cast<cJSON*>(Item(pd, (prefix + ".repetition_hz").c_str()));
             if (amplitude->valuedouble != kMissing) {
-                const int32_t delta = static_cast<int32_t>(
-                    (r.tick * 7U + (index + 1) * 13U + package_.Config().seed) % 17U) - 8;
+                const int32_t delta =
+                    static_cast<int32_t>(
+                        (r.tick * 7U + (index + 1) * 13U + package_.Config().seed) % 17U) -
+                    8;
                 cJSON_SetNumberValue(amplitude, amplitude->valuedouble + delta);
                 if (repetition->valuedouble != kMissing)
                     cJSON_SetNumberValue(repetition, 100 + amplitude->valueint / 4);
             }
             if (noise->valuedouble != kMissing) {
-                const int32_t delta = static_cast<int32_t>(
-                    (r.tick * 5U + (index + 1) * 3U + package_.Config().seed) % 7U) - 3;
+                const int32_t delta =
+                    static_cast<int32_t>((r.tick * 5U + (index + 1) * 3U + package_.Config().seed) %
+                                         7U) -
+                    3;
                 cJSON_SetNumberValue(noise, noise->valuedouble + delta);
             }
         }
+        auto gas = Item(data, "gas");
+        const int32_t temperature =
+            2800 + static_cast<int32_t>((r.tick * 7U + package_.Config().seed) % 301U) - 150;
+        const int32_t p20 =
+            1400 + static_cast<int32_t>((r.tick * 3U + package_.Config().seed) % 21U) - 10;
+        const int32_t pressure =
+            static_cast<int32_t>(std::lround(p20 * (273.15 + temperature / 100.0) / 293.15));
+        const int32_t density =
+            static_cast<int32_t>(std::lround((p20 / 1000.0) * 100000 / (287.05 * 293.15) * 100));
+        for (const auto& change :
+             {std::pair{"gas_temperature", temperature}, std::pair{"gas_pressure", pressure},
+              std::pair{"gas_pressure_p20", p20}, std::pair{"gas_density", density}})
+            cJSON_SetNumberValue(const_cast<cJSON*>(Item(gas, change.first)), change.second);
     }
     cJSON_SetNumberValue(const_cast<cJSON*>(Item(baseline.get(), "as_of")),
                          static_cast<double>(epoch + r.tick * 30));
@@ -473,6 +500,7 @@ CJsonUniquePtr Data::Current(const Request& r, const cJSON* baseline) {
         for (const char* module : {"environment", "electrical", "pd", "breaker_state"})
             if (auto definition = Module(module))
                 Put(result.get(), module, Physical(Item(data, module), *definition));
+        Put(result.get(), "gas", GasPhysical(Item(data, "gas")));
         cJSON_AddBoolToObject(result.get(), "history_available", true);
         if (r.ui_page == "passport_fixed")
             Put(result.get(), "nameplate", package_.Json("config/device_info.json", 8192));
@@ -495,6 +523,8 @@ CJsonUniquePtr Data::Current(const Request& r, const cJSON* baseline) {
         }
         return Failure("INVALID_SECTION");
     }
+    if (IsTool(r, "get_gas_pressure_status"))
+        return GasPhysical(Item(data, "gas"));
     if (IsTool(r, "get_thermal")) {
         auto thermal = Item(data, "thermal");
         std::string selector = r.point.empty() ? "T08" : r.point;
@@ -652,6 +682,7 @@ CJsonUniquePtr Data::History(const Request& r, int64_t offset) {
                                 : std::strcmp(module->name, "environment") == 0 ? "humidity_pct"
                                 : std::strcmp(module->name, "pd") == 0          ? "amplitude_pc"
                                 : std::strcmp(module->name, "electrical") == 0  ? "active_kw"
+                                : std::strcmp(module->name, "gas") == 0         ? "gas_pressure_p20"
                                                                                 : "opening_count")
                              : r.metric;
     std::vector<std::string> names;
@@ -1203,7 +1234,7 @@ std::string Data::Query(const Request& r) {
         payload = Report(r);
     else if (IsTool(r, "get_overview") || IsTool(r, "get_asset") || IsTool(r, "get_thermal") ||
              IsTool(r, "get_environment") || IsTool(r, "get_breaker") || IsTool(r, "get_pd") ||
-             IsTool(r, "get_protection")) {
+             IsTool(r, "get_protection") || IsTool(r, "get_gas_pressure_status")) {
         baseline = Baseline(r);
         if (baseline)
             payload = Current(r, baseline.get());

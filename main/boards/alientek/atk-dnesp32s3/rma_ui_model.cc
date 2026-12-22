@@ -11,6 +11,7 @@ const char* PageName(Page page) {
                                      "thermal",
                                      "thermal_detail",
                                      "environment",
+                                     "gas",
                                      "breaker",
                                      "breaker_event",
                                      "breaker_geometry",
@@ -64,6 +65,7 @@ Page UiModel::Step(int direction) const {
     constexpr Page chain[] = {Page::Overview,
                               Page::Thermal,
                               Page::Environment,
+                              Page::Gas,
                               Page::Breaker,
                               Page::BreakerLife,
                               Page::Protection,
@@ -106,6 +108,9 @@ Request UiModel::Query() const {
     switch (page) {
         case Page::Environment:
             request.tool = "get_environment";
+            break;
+        case Page::Gas:
+            request.tool = "get_gas_pressure_status";
             break;
         case Page::Breaker:
         case Page::BreakerGeometry:
@@ -248,9 +253,13 @@ void UiModel::Accept(const std::string& result, const std::string& display_langu
             module = metric == "ambient_c" || metric == "humidity_pct" ? "environment"
                      : metric == "opening_count" ? "breaker_state"
                      : metric == "amplitude_pc" ? "pd"
-                     : metric == "active_kw" ? "electrical" : "thermal";
+                     : metric == "active_kw" ? "electrical"
+                     : metric == "gas_pressure_p20" || metric == "gas_pressure" ||
+                               metric == "gas_temperature" || metric == "gas_density" ||
+                               metric == "gas_status"
+                         ? "gas" : "thermal";
         if (module == "thermal" || module == "environment" || module == "breaker_state" ||
-            module == "pd" || module == "electrical")
+            module == "pd" || module == "electrical" || module == "gas")
             history_module = module;
         if (!metric.empty())
             history_metric = metric;

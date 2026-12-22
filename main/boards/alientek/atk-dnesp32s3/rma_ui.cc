@@ -112,7 +112,7 @@ void UiView::Create(lv_obj_t* parent) {
     for (size_t i = 0; i < page_dots_.size(); ++i) {
         page_dots_[i] = lv_obj_create(root_);
         Plain(page_dots_[i]);
-        lv_obj_set_pos(page_dots_[i], 116 + static_cast<int>(i) * 11, 233);
+        lv_obj_set_pos(page_dots_[i], 111 + static_cast<int>(i) * 11, 233);
         lv_obj_set_size(page_dots_[i], 4, 4);
         lv_obj_set_style_radius(page_dots_[i], LV_RADIUS_CIRCLE, 0);
         lv_obj_set_style_bg_opa(page_dots_[i], LV_OPA_COVER, 0);
@@ -303,13 +303,20 @@ void UiView::CreateOverview() {
         if (i == 6 || i == 7 || i == 8 || i == 9)
             lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
     }
-    life_bar_ = lv_bar_create(overview_);
-    lv_obj_set_pos(life_bar_, 228, 145);
-    lv_obj_set_size(life_bar_, 76, 4);
-    lv_bar_set_range(life_bar_, 0, 100);
-    lv_obj_set_style_radius(life_bar_, 2, LV_PART_MAIN);
-    lv_obj_set_style_radius(life_bar_, 2, LV_PART_INDICATOR);
-    lv_obj_set_style_bg_color(life_bar_, lv_color_hex(0x304343), LV_PART_MAIN);
+    gas_unit_label_ = lv_label_create(overview_);
+    lv_obj_set_pos(gas_unit_label_, 228, 133);
+    lv_obj_set_width(gas_unit_label_, 75);
+    lv_obj_set_style_text_font(gas_unit_label_, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(gas_unit_label_, lv_color_hex(0xA9B9BE), 0);
+    lv_obj_set_style_transform_pivot_x(gas_unit_label_, 0, 0);
+    lv_obj_set_style_transform_scale(gas_unit_label_, 180, 0);
+    lv_label_set_text(gas_unit_label_, "bar abs.");
+    gas_status_label_ = lv_label_create(overview_);
+    lv_obj_set_pos(gas_status_label_, 278, 134);
+    lv_obj_set_width(gas_status_label_, 46);
+    lv_label_set_long_mode(gas_status_label_, LV_LABEL_LONG_CLIP);
+    lv_obj_set_style_transform_pivot_x(gas_status_label_, 0, 0);
+    lv_obj_set_style_transform_scale(gas_status_label_, 180, 0);
     for (int x : {106, 212}) {
         auto separator = lv_obj_create(overview_);
         Plain(separator);
@@ -384,7 +391,7 @@ void UiView::Show(const UiModel& model, const cJSON* result, const lv_font_t* te
         lv_obj_remove_flag(unit_label_, LV_OBJ_FLAG_HIDDEN);
     else
         lv_obj_add_flag(unit_label_, LV_OBJ_FLAG_HIDDEN);
-    if (home)
+    if (home || model.page == Page::Gas)
         lv_obj_remove_flag(header_, LV_OBJ_FLAG_HIDDEN);
     else
         lv_obj_add_flag(header_, LV_OBJ_FLAG_HIDDEN);
@@ -406,7 +413,10 @@ void UiView::Show(const UiModel& model, const cJSON* result, const lv_font_t* te
                      ? data : nullptr, Text(result, "status") == "fallback");
         Hide(false);
     } else {
-        lv_obj_remove_flag(title_, LV_OBJ_FLAG_HIDDEN);
+        if (model.page == Page::Gas)
+            lv_obj_add_flag(title_, LV_OBJ_FLAG_HIDDEN);
+        else
+            lv_obj_remove_flag(title_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(body_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(overview_, LV_OBJ_FLAG_HIDDEN);
     }
@@ -424,9 +434,10 @@ void UiView::Show(const UiModel& model, const cJSON* result, const lv_font_t* te
                            : model.history_module == "breaker_state" ? Page::BreakerLife
                            : model.history_module == "pd" ? Page::Pd
                            : model.history_module == "electrical" ? Page::Protection
+                           : model.history_module == "gas" ? Page::Gas
                            : Page::Thermal)
                     : model.page == Page::Brand ? Page::Overview : model.page;
-    constexpr Page pages[] = {Page::Overview, Page::Thermal, Page::Environment,
+    constexpr Page pages[] = {Page::Overview, Page::Thermal, Page::Environment, Page::Gas,
                               Page::Breaker, Page::BreakerLife, Page::Protection,
                               Page::Pd, Page::Alarms, Page::Passport};
     for (size_t i = 0; i < page_dots_.size(); ++i) {
@@ -462,6 +473,9 @@ void UiView::Show(const UiModel& model, const cJSON* result, const lv_font_t* te
         case Page::Environment:
             business_title = en_ ? "Environment" : "环境温湿度";
             break;
+        case Page::Gas:
+            business_title = en_ ? "Gas pressure" : "气压监测";
+            break;
         case Page::History:
             business_title = model.history_module == "environment"
                                  ? (en_ ? "Environment" : "环境温湿度")
@@ -471,6 +485,8 @@ void UiView::Show(const UiModel& model, const cJSON* result, const lv_font_t* te
                                  ? (en_ ? "Partial discharge" : "局放监测")
                              : model.history_module == "electrical"
                                  ? (en_ ? "Protection" : "保护监测")
+                             : model.history_module == "gas"
+                                 ? (en_ ? "Gas pressure" : "气压监测")
                                  : (en_ ? "12-point temperature" : "12点测温");
             break;
         case Page::Breaker:
@@ -575,6 +591,9 @@ void UiView::Show(const UiModel& model, const cJSON* result, const lv_font_t* te
     }
     switch (model.page) {
         case Page::Overview: break;
+        case Page::Gas:
+            Gas(data);
+            break;
         case Page::Thermal:
             Thermal(data);
             break;
@@ -669,21 +688,15 @@ void UiView::Overview(const cJSON* data, bool fallback) {
     SetOverviewLabel(11, breaker == "closed" ? (en_ ? "Closed" : "合闸")
                          : breaker == "open" ? (en_ ? "Open" : "分闸")
                          : (en_ ? "Unknown" : "未知"), 0xF4F7F6);
-    auto state = Item(data, "breaker_state");
-    auto charged = Item(state, "charged");
-    const bool state_valid = cJSON_IsNumber(charged);
-    SetOverviewLabel(12, en_ ? "CHARGED" : "储能状态", 0xA9B9BE);
-    SetOverviewLabel(13, state_valid ? (charged->valueint ? (en_ ? "Yes" : "已储能")
-                                                     : (en_ ? "No" : "未储能")) : "--",
-                     state_valid ? 0xF4F7F6 : 0x687780);
-    const int life_value = state_valid && charged->valueint ? 100 : 0;
-    if (lv_bar_get_value(life_bar_) != life_value)
-        lv_bar_set_value(life_bar_, life_value, LV_ANIM_OFF);
-    const uint32_t life_color = state_valid ? 0x3DCD58 : 0x687780;
-    if (bar_color_ != life_color) {
-        lv_obj_set_style_bg_color(life_bar_, lv_color_hex(life_color), LV_PART_INDICATOR);
-        bar_color_ = life_color;
-    }
+    auto gas = Item(data, "gas");
+    const bool gas_valid = cJSON_IsNumber(Item(gas, "gas_pressure_p20"));
+    SetOverviewLabel(12, en_ ? "GAS PRESSURE" : "气压", 0xA9B9BE);
+    SetOverviewLabel(13, gas_valid ? Value(gas, "gas_pressure_p20", "", 3) : "--",
+                     gas_valid ? 0x3DCD58 : 0x687780);
+    lv_label_set_text(gas_status_label_,
+                      Text(gas, "gas_status") == "normal" ? (en_ ? "OK" : "正常") : "--");
+    lv_obj_set_style_text_font(gas_status_label_, font_, 0);
+    lv_obj_set_style_text_color(gas_status_label_, lv_color_hex(0x3DCD58), 0);
     auto electrical = Item(data, "electrical");
     const auto protection = Item(electrical, "protection_active");
     const auto self_test = Item(electrical, "self_test_ok");
@@ -1128,7 +1141,21 @@ void UiView::History(const UiModel& model, const cJSON* data) {
         Label(0, 35, 300, Tr(Word::Unavailable, en_));
         return;
     }
-    if (model.history_module == "breaker_state") {
+    const bool gas_pressure = model.history_module == "gas" &&
+                              (model.history_metric == "gas_pressure_p20" ||
+                               model.history_metric == "gas_pressure");
+    const bool gas_density = model.history_module == "gas" &&
+                             model.history_metric == "gas_density";
+    if (gas_pressure) {
+        low = std::floor(low * 1000) / 1000;
+        high = std::max(low + 0.01, std::ceil(high * 1000) / 1000);
+    } else if (gas_density) {
+        low = std::floor(low * 10) / 10;
+        high = std::max(low + 0.1, std::ceil(high * 10) / 10);
+    } else if (model.history_module == "gas" && model.history_metric == "gas_status") {
+        low = 0;
+        high = 1;
+    } else if (model.history_module == "breaker_state") {
         low = std::floor(low * 100) / 100;
         high = std::max(low + 0.01, std::ceil(high * 100) / 100);
     } else {
@@ -1148,9 +1175,19 @@ void UiView::History(const UiModel& model, const cJSON* data) {
                                         ? (en_ ? "PD amplitude" : "局放幅值")
                                     : model.history_module == "electrical"
                                         ? (en_ ? "Active power" : "有功功率")
+                                    : model.history_module == "gas"
+                                        ? (model.history_metric == "gas_pressure"
+                                               ? (en_ ? "Gas pressure" : "实时压力")
+                                           : model.history_metric == "gas_temperature"
+                                               ? (en_ ? "Gas temperature" : "气体温度")
+                                           : model.history_metric == "gas_density"
+                                               ? (en_ ? "Gas density" : "气体密度")
+                                           : model.history_metric == "gas_status"
+                                               ? (en_ ? "Gas status" : "气压状态")
+                                               : (en_ ? "P20 pressure" : "P20压力"))
                                         : metric.substr(0, std::min<size_t>(3, metric.size()));
     Label(0, 0, 300, metric_name + "  " + model.period + "  " + unit, font_);
-    const int left = model.history_module == "breaker_state" ? 54 : 32;
+    const int left = model.history_module == "breaker_state" || gas_pressure ? 54 : 32;
     const int top = 27, width = 299 - left, height = 120;
     const int date_y = top + height + 6;
     for (int i = 0; i < 4; ++i) {
@@ -1163,8 +1200,9 @@ void UiView::History(const UiModel& model, const cJSON* data) {
         lv_obj_set_style_line_color(line, lv_color_hex(0xC9DCD3), 0);
         lv_obj_set_style_line_width(line, 1, 0);
         char tick[16];
-        std::snprintf(tick, sizeof(tick),
-                      "%.0f",
+        std::snprintf(tick, sizeof(tick), gas_pressure ? "%.3f"
+                                           : gas_density || model.history_metric == "gas_status"
+                                               ? "%.1f" : "%.0f",
                       high - i * (high - low) / 3);
         Label(0, top - 7 + i * height / 3, left - 3, tick, &lv_font_montserrat_14);
     }
@@ -1320,6 +1358,48 @@ void UiView::Row(int row, const std::string& name, const std::string& value, uin
         lv_obj_set_style_transform_pivot_x(label, 0, 0);
         lv_obj_set_style_transform_pivot_y(label, 0, 0);
         lv_obj_set_style_transform_scale(label, 180, 0);
+    }
+}
+
+void UiView::Gas(const cJSON* data) {
+    CompactLabel(0, 0, 304, en_ ? "Gas pressure monitoring" : "气压监测", 0xA9B9BE);
+    const char* keys[] = {"gas_pressure_p20", "gas_pressure", "gas_temperature", "gas_density"};
+    const char* zh[] = {"P20压力", "实时压力", "气体温度", "气体密度"};
+    const char* english[] = {"P20 pressure", "Current pressure", "Gas temperature", "Gas density"};
+    for (int index = 0; index < 4; ++index) {
+        const int x = (index % 2) * 154;
+        const int y = 24 + (index / 2) * 82;
+        auto card = lv_obj_create(body_);
+        Plain(card);
+        lv_obj_set_pos(card, x, y);
+        lv_obj_set_size(card, 150, 78);
+        lv_obj_set_style_radius(card, 5, 0);
+        lv_obj_set_style_bg_color(card, lv_color_hex(0x142127), 0);
+        lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+        auto heading = lv_label_create(card);
+        lv_obj_set_pos(heading, 8, 5);
+        lv_obj_set_width(heading, en_ ? 134 : 190);
+        lv_obj_set_style_text_font(heading, font_, 0);
+        lv_obj_set_style_text_color(heading, lv_color_hex(0xA9B9BE), 0);
+        lv_label_set_long_mode(heading, LV_LABEL_LONG_CLIP);
+        if (!en_) {
+            lv_obj_set_style_transform_pivot_x(heading, 0, 0);
+            lv_obj_set_style_transform_scale(heading, 180, 0);
+        }
+        lv_label_set_text(heading, en_ ? english[index] : zh[index]);
+        auto number = lv_label_create(card);
+        lv_obj_set_pos(number, 8, 27);
+        lv_obj_set_width(number, 134);
+        lv_obj_set_style_text_font(number, &font_noto_sans_basic_20_4, 0);
+        lv_obj_set_style_text_color(number, lv_color_hex(index == 0 ? 0x3DCD58 : 0xF4F7F6), 0);
+        const int decimals = index < 2 ? 3 : index == 2 ? 1 : 2;
+        lv_label_set_text(number, Value(data, keys[index], "", decimals).c_str());
+        auto unit = lv_label_create(card);
+        lv_obj_set_pos(unit, 8, 56);
+        lv_obj_set_width(unit, 134);
+        lv_obj_set_style_text_font(unit, &lv_font_montserrat_14, 0);
+        lv_obj_set_style_text_color(unit, lv_color_hex(0xA9B9BE), 0);
+        lv_label_set_text(unit, index < 2 ? "bar abs." : index == 2 ? "°C" : "kg/m³");
     }
 }
 
