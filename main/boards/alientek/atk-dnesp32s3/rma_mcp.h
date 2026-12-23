@@ -26,8 +26,6 @@ public:
     void EndSession();
     void Navigate(Request request);
     void CancelNavigation();
-    void DisplaySnapshot(const std::string& result, const std::string& page,
-                         bool business_query = false);
 
 private:
     static void Worker(void* context);

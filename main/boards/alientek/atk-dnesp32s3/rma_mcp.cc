@@ -394,20 +394,6 @@ void Runtime::CancelNavigation() {
     BeginTurn();
 }
 
-void Runtime::DisplaySnapshot(const std::string& result, const std::string& page,
-                              bool business_query) {
-    CancelNavigation();
-    explicit_language_ =
-        true;  // Ignore late TTS text from the turn interrupted by local navigation.
-    Request request;
-    request.ui_page = page;
-    last_ui_ = UiEvent(result.empty() ? Data::ErrorResult(ErrorRequest(scene_, language_.Reply()),
-                                                          "RESULT_UNAVAILABLE")
-                                      : result,
-                       request);
-    presenter_(last_ui_, language_.Display(), business_query);
-}
-
 void Runtime::Navigate(Request request) {
     navigation_.reset();
     request.language = language_.Reply();
@@ -796,18 +782,9 @@ void Runtime::RegisterTools() {
             request.tick = -1;
             if (page == "passport" || page == "passport_fixed") {
                 Control("", "sync_language", language, display);
-                DisplaySnapshot(last_ui_, page, true);
-                CJsonUniquePtr displayed(cJSON_Parse(last_ui_.c_str()));
-                CJsonUniquePtr response(cJSON_Parse(Ack("ok", 0, language_.Reply()).c_str()));
-                UiModel shown;
-                shown.Accept(last_ui_, language_.Display());
-                const auto availability = shown.PassportUrl().empty()
-                                              ? std::string("unavailable")
-                                              : Text(Item(displayed.get(), "passport"), "status",
-                                                     "available");
-                cJSON_AddStringToObject(response.get(), "passport_status", availability.c_str());
-                cJSON_AddStringToObject(response.get(), "page", page.c_str());
-                return ReturnValue(Encode(response.get()));
+                // Other business snapshots do not contain the nameplate fields.
+                request.tool = "get_overview";
+                request.ui_page = "passport_fixed";
             }
             return ReturnValue(Submit(request));
         });
