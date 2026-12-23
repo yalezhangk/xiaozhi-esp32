@@ -25,7 +25,7 @@ private:
 
 struct QueryContext {
     std::string module = "thermal";
-    std::string points = "T08";
+    std::string points = "T03";
     std::string metric = "temperature_c";
     std::string period = "6m";
     std::string from_epoch;

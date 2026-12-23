@@ -23,7 +23,7 @@ class Fixture(BaseModel):
     scene_id: Literal["thermal"]
     snapshot_id: Literal["phase0-fixed"]
     demo: Literal[True]
-    point_id: Literal["T08"]
+    point_id: Literal["T03"]
     as_of: int = Field(ge=1, le=4102444800)
     temperature_c: float = Field(ge=-50, le=200)
     ambient_c: float = Field(ge=-50, le=100)

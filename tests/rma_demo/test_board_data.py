@@ -105,6 +105,35 @@ class Probe:
 
 @unittest.skipUnless(PROBE.exists(), "Build the native C++ data runner first")
 class BoardDataTests(unittest.TestCase):
+    def test_three_cable_points_match_overview_and_double_alarm(self) -> None:
+        overview = self.probe.query("get_overview", scene="thermal", tick=42)
+        thermal = self.probe.query("get_thermal", scene="thermal", point="all", tick=42)
+        alarms = self.probe.query("get_alarms", scene="thermal", status="active", tick=42)
+        history = self.probe.query(
+            "get_history", scene="thermal", module="thermal",
+            metric="temperature_c", point="cable", period="24h",
+        )
+        self.assertEqual([item["point_id"] for item in thermal["data"]["points"]],
+                         ["T01", "T02", "T03"])
+        self.assertEqual(thermal["data"]["highest_point_id"], "T03")
+        self.assertEqual(overview["data"]["highest_point_id"], "T03")
+        self.assertEqual(overview["data"]["active_alarm_count"], 2)
+        self.assertEqual(overview["data"]["health"], {"index": 97, "status": "normal"})
+        self.assertEqual(
+            {item["data"]["severity"] for item in alarms["data"]["events"]},
+            {"alarm"},
+        )
+        self.assertEqual(
+            {item["data"]["field"] for item in alarms["data"]["events"]},
+            {"T03.temperature_c", "T03.rise_k"},
+        )
+        self.assertEqual(
+            {item["data"]["unit"] for item in alarms["data"]["events"]},
+            {"°C", "K"},
+        )
+        self.assertTrue(all(item["data"]["possible_cause"] for item in alarms["data"]["events"]))
+        self.assertEqual(len(history["data"]["series"]), 3)
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.temporary = tempfile.TemporaryDirectory(dir=ROOT / ".tmp")
@@ -296,7 +325,7 @@ class BoardDataTests(unittest.TestCase):
     def test_02_all_thermal_golden_vectors(self) -> None:
         vectors = read_json(SOURCE / "golden_vectors.json")
         for vector in vectors:
-            for group in ("busbar", "upper", "lower", "cable"):
+            for group in ("all", "cable", "T01", "T02", "T03"):
                 result = self.probe.query(
                     "get_thermal",
                     scene=vector["scene_id"],
@@ -317,12 +346,12 @@ class BoardDataTests(unittest.TestCase):
                                 / field.scale,
                             )
         result = self.probe.query("get_thermal", point="highest")
-        self.assertEqual(result["data"]["points"][0]["point_id"], "T08")
+        self.assertEqual(result["data"]["points"][0]["point_id"], "T03")
         self.assertEqual(
             len(
                 self.probe.query("get_thermal", point="all")["data"]["points"]
             ),
-            12,
+            3,
         )
 
     def test_03_half_year_stats_and_peaks_match_raw_python(self) -> None:
@@ -331,7 +360,7 @@ class BoardDataTests(unittest.TestCase):
             (SOURCE / "scenarios/thermal/history").glob("thermal-*.bin")
         ):
             rows.extend(read_bin(path, schemas()["thermal"])[2])
-        for point in ("T07", "T08", "T09"):
+        for point in ("T01", "T02", "T03"):
             result = self.probe.query(
                 "get_history", module="thermal", point=point, period="6m"
             )
@@ -348,7 +377,7 @@ class BoardDataTests(unittest.TestCase):
             self.assertIn([series["max_at"], series["max"]], series["trend"])
             self.assertLessEqual(len(series["trend"]), 32)
         three = self.probe.query(
-            "get_history", module="thermal", point="lower"
+            "get_history", module="thermal", point="cable"
         )
         self.assertEqual(len(three["data"]["series"]), 3)
 
@@ -440,15 +469,19 @@ class BoardDataTests(unittest.TestCase):
             "get_alarms", scene="thermal", status="active", limit=5
         )
         self.assertEqual(thermal["status"], "ok", thermal)
-        self.assertEqual(len(thermal["data"]["events"]), 1)
+        self.assertEqual(len(thermal["data"]["events"]), 2)
         overview = self.probe.query("get_overview", scene="thermal")
-        self.assertEqual(overview["data"]["active_alarm_count"], 1)
-        self.assertEqual(overview["data"]["active_alarms"], [{
-            "module": "thermal", "point_id": "T08",
-            "field": "T08.temperature_c", "severity": "warning",
-            "value": 61.0, "threshold": 48.3, "unit": "°C",
-        }])
-        self.assertNotIn("thermal-alarm-0002", json.dumps(overview))
+        self.assertEqual(overview["data"]["active_alarm_count"], 2)
+        self.assertCountEqual(overview["data"]["active_alarms"], [
+            {key: event["data"][key] for key in (
+                "module", "point_id", "field", "severity", "value", "threshold", "unit"
+            )}
+            for event in thermal["data"]["events"]
+        ])
+        self.assertEqual(
+            {event["data"]["field"] for event in thermal["data"]["events"]},
+            {"T03.temperature_c", "T03.rise_k"},
+        )
 
     def test_06_alarm_pagination_is_active_first_and_time_ordered(self) -> None:
         events = []
@@ -508,11 +541,12 @@ class BoardDataTests(unittest.TestCase):
 
     def test_07_reports_match_fixed_summary_statistics(self) -> None:
         selected = {
-            "thermal": "T08.temperature_c",
+            "thermal": "T03.temperature_c",
             "environment": "humidity_pct",
             "pd": "B.amplitude_pc",
             "electrical": "active_kw",
             "breaker_state": "opening_count",
+            "gas": "gas_pressure_p20",
         }
         for scene in CONFIG.scene_ids:
             reports = read_json(
@@ -609,13 +643,15 @@ class BoardDataTests(unittest.TestCase):
         cases = [
             ("get_thermal", {"point": "../T08"}),
             ("get_thermal", {"point": "T13"}),
+            ("get_thermal", {"point": "T08"}),
+            ("get_thermal", {"point": "lower"}),
             ("get_overview", {"scene": "evil"}),
             ("get_overview", {"scene": "breaker"}),
             ("get_overview", {"scene": "combined"}),
             ("get_overview", {"tick": 2880}),
             ("get_overview", {"language": "fr"}),
             ("get_history", {"metric": "evil"}),
-            ("get_history", {"point": "all"}),
+            ("get_history", {"point": "T01,T02,T03,T04"}),
             ("get_history", {"period": "8m"}),
             (
                 "get_history",
@@ -683,7 +719,12 @@ class BoardDataTests(unittest.TestCase):
             )
         bad = bytearray(original)
         count = HEADER.unpack(original[: HEADER.size])[-1]
-        offset = HEADER.size + (count - 1) * 480 + 70 * 4
+        record_size = HEADER.unpack(original[: HEADER.size])[3]
+        field_index = next(
+            index for index, field in enumerate(schemas()["thermal"])
+            if field.name == "T03.temperature_c"
+        )
+        offset = HEADER.size + (count - 1) * record_size + field_index * 4
         bad[offset : offset + 4] = struct.pack("<i", 2001)
         with self.change(relative, bytes(bad), rehash=True):
             self.assertTrue(self.probe.query("__reload")["ready"])
@@ -697,26 +738,28 @@ class BoardDataTests(unittest.TestCase):
     ) -> None:
         relative = "scenarios/thermal/baseline.json"
         value = read_json(SOURCE / relative)
-        value["data"]["thermal"]["T08.temperature_c"] = MISSING
-        value["data"]["thermal"]["T08.rise_k"] = MISSING
-        value["data"]["thermal"]["T08.deviation_k"] = MISSING
-        value["data"]["thermal"]["T08.online"] = 0
-        value["data"]["thermal"]["T07.temperature_c"] = 0
-        value["data"]["thermal"]["T07.rise_k"] = -value["data"]["thermal"][
-            "T07.ambient_c"
+        value["data"]["thermal"]["T02.temperature_c"] = MISSING
+        value["data"]["thermal"]["T02.rise_k"] = MISSING
+        value["data"]["thermal"]["T02.deviation_k"] = MISSING
+        value["data"]["thermal"]["T02.online"] = 0
+        value["data"]["thermal"]["T01.temperature_c"] = 0
+        value["data"]["thermal"]["T01.rise_k"] = -value["data"]["thermal"][
+            "T01.ambient_c"
         ]
-        value["data"]["thermal"]["T07.deviation_k"] = -value["data"][
+        value["data"]["thermal"]["T01.deviation_k"] = -value["data"][
             "thermal"
-        ]["T07.expected_c"]
+        ]["T01.expected_c"]
         with self.change(relative, json_bytes(value), rehash=True):
             self.assertTrue(self.probe.query("__reload")["ready"])
-            points = self.probe.query("get_thermal", point="lower", tick=42)[
+            points = self.probe.query("get_thermal", point="cable", tick=0)[
                 "data"
             ]["points"]
             self.assertIsNone(points[1]["temperature_c"])
             self.assertEqual(points[1]["online"], 0)
-            self.assertIsNotNone(points[0]["temperature_c"])
-        for point in range(1, 13):
+            self.assertEqual(points[0]["temperature_c"], 0)
+            shifted = self.probe.query("get_thermal", point="T02", tick=42)
+            self.assertIsNone(shifted["data"]["points"][0]["temperature_c"])
+        for point in range(1, 4):
             for field in ("temperature_c", "rise_k", "deviation_k"):
                 value["data"]["thermal"][f"T{point:02d}.{field}"] = MISSING
             value["data"]["thermal"][f"T{point:02d}.online"] = 0
@@ -735,7 +778,7 @@ class BoardDataTests(unittest.TestCase):
                 current.write_text(invalid, encoding="ascii")
                 self.assertFalse(self.probe.query("__reload")["ready"])
                 self.assertEqual(
-                    self.probe.query("get_thermal", point="T08")["status"],
+                    self.probe.query("get_thermal", point="T03")["status"],
                     "fallback",
                 )
         finally:
@@ -833,12 +876,14 @@ class BoardDataTests(unittest.TestCase):
         self.assertFalse(
             contains_history_header(b"reader RMABIN1\0 schema decoder")
         )
-        history = next(
-            (SOURCE / "scenarios/normal/history").glob("thermal-*.bin")
-        )
-        self.assertTrue(
-            contains_history_header(b"firmware" + history.read_bytes()[:64])
-        )
+        for module in schemas():
+            with self.subTest(module=module):
+                history = next(
+                    (SOURCE / "scenarios/normal/history").glob(f"{module}-*.bin")
+                )
+                self.assertTrue(
+                    contains_history_header(b"firmware" + history.read_bytes()[:64])
+                )
 
     def test_17_compatible_new_window_version_seed_and_rollback(self) -> None:
         config2 = DemoConfig.model_validate(
@@ -862,7 +907,7 @@ class BoardDataTests(unittest.TestCase):
             baseline = read_json(tf / "scenarios/thermal/baseline.json")
             expected = snapshot(baseline, config2, 42, "en")
             result = self.probe.query(
-                "get_thermal", language="en", point="T08", tick=42
+                "get_thermal", language="en", point="T03", tick=42
             )
             self.assertEqual(
                 result["dataset_version"], config2.dataset_version
@@ -870,7 +915,7 @@ class BoardDataTests(unittest.TestCase):
             self.assertEqual(result["as_of"], expected["as_of"])
             self.assertEqual(
                 result["data"]["points"][0]["temperature_c"],
-                expected["data"]["thermal"]["T08.temperature_c"] / 10,
+                expected["data"]["thermal"]["T03.temperature_c"] / 10,
             )
             history = self.probe.query("get_history", period="3m")
             self.assertEqual(
@@ -887,11 +932,16 @@ class BoardDataTests(unittest.TestCase):
     def test_19_thermal_deviation_is_not_threshold_excess(self) -> None:
         for language in ("zh-CN", "en"):
             result = self.probe.query(
-                "get_thermal", point="T08", tick=0, language=language
+                "get_thermal", point="T03", tick=0, language=language
             )
             point = result["data"]["points"][0]
-            self.assertEqual(point["deviation_k"], 24.7)
-            self.assertAlmostEqual(point["threshold_excess_k"], 12.7)
+            self.assertAlmostEqual(
+                point["deviation_k"], point["temperature_c"] - point["expected_c"]
+            )
+            self.assertAlmostEqual(
+                point["threshold_excess_k"], point["temperature_c"] - point["threshold_c"]
+            )
+            self.assertAlmostEqual(point["deviation_k"] - point["threshold_excess_k"], 12)
             self.assertEqual(
                 result["data"]["units"]["threshold_excess_k"], "K"
             )
@@ -902,14 +952,14 @@ class BoardDataTests(unittest.TestCase):
         self.probe.query(
             "__context_remember",
             module="thermal",
-            point="T08",
+            point="T03",
             metric="temperature_c",
             period="6m",
         )
         result = self.probe.query("__resolve_thermal", point="same_group")
         self.assertEqual(result["resolved_tool"], "get_history")
         self.assertEqual(result["resolved_period"], "6m")
-        self.assertEqual(result["resolved_points"], "lower")
+        self.assertEqual(result["resolved_points"], "cable")
         self.assertEqual(len(result["data"]["series"]), 3)
         current = self.probe.query(
             "__resolve_thermal", point="same_group", section="current"
@@ -919,7 +969,7 @@ class BoardDataTests(unittest.TestCase):
         self.probe.query("__context_reset")
 
     def test_21_history_decodes_the_verified_stream_once(self) -> None:
-        result = self.probe.query("get_history", point="lower", period="6m")
+        result = self.probe.query("get_history", point="cable", period="6m")
         self.assertEqual(result["status"], "ok", result)
         io = self.probe.query("__io")
         files = list(
@@ -928,7 +978,9 @@ class BoardDataTests(unittest.TestCase):
         self.assertEqual(
             io["streamed_bytes"], sum(path.stat().st_size for path in files)
         )
-        self.assertLessEqual(io["streamed_reads"], 522)
+        self.assertLessEqual(io["streamed_reads"], sum(
+            (path.stat().st_size + 16383) // 16384 for path in files
+        ))
 
     def test_18_custom_window_and_point_survive_language_change_then_reset(
         self,
@@ -937,7 +989,7 @@ class BoardDataTests(unittest.TestCase):
         self.probe.query(
             "__context_remember",
             module="thermal",
-            point="T08",
+            point="T03",
             metric="temperature_c",
             from_epoch=start,
             to_epoch=end,
@@ -950,7 +1002,7 @@ class BoardDataTests(unittest.TestCase):
                 inherited["from_epoch"],
                 inherited["to_epoch"],
             ),
-            ("T08", start, end),
+            ("T03", start, end),
         )
         explicit = self.probe.query("__context_inherit", period="30d")
         self.assertEqual(

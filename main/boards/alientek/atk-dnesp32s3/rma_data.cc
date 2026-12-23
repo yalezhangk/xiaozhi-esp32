@@ -122,10 +122,10 @@ int Point(const std::string& value) {
         value[2] < '0' || value[2] > '9')
         return -1;
     int index = (value[1] - '0') * 10 + value[2] - '0';
-    return index >= 1 && index <= 12 ? index - 1 : -1;
+    return index >= 1 && index <= 3 ? index - 1 : -1;
 }
 std::string PointName(int point) {
-    if (point < 0 || point > 11)
+    if (point < 0 || point > 2)
         return "";
     char name[4] = {'T', static_cast<char>('0' + (point + 1) / 10),
                     static_cast<char>('0' + (point + 1) % 10), 0};
@@ -133,13 +133,10 @@ std::string PointName(int point) {
 }
 std::vector<int> Points(const std::string& selector) {
     std::vector<int> result;
-    constexpr const char* groups[] = {"busbar", "upper", "lower", "cable"};
-    for (int group = 0; group < 4; ++group) {
-        if (selector == groups[group])
-            return {group * 3, group * 3 + 1, group * 3 + 2};
-    }
+    if (selector == "cable")
+        return {0, 1, 2};
     if (selector == "all") {
-        for (int i = 0; i < 12; ++i)
+        for (int i = 0; i < 3; ++i)
             result.push_back(i);
         return result;
     }
@@ -227,8 +224,7 @@ Request ResolveThermalFollowup(Request request, const QueryContext& context) {
     const auto points = Points(context.points);
     if (points.empty())
         return request;
-    constexpr const char* groups[] = {"busbar", "upper", "lower", "cable"};
-    request.point = groups[points.front() / 3];
+    request.point = "cable";
     if (context.history && request.section != "current") {
         request.tool = "get_history";
         request.module = context.module;
@@ -324,7 +320,7 @@ CJsonUniquePtr Data::Baseline(const Request& r) {
         }
     }
     auto thermal = Item(data, "thermal");
-    for (int point = 0; point < 12; ++point) {
+    for (int point = 0; point < 3; ++point) {
         int32_t fields[10];
         for (int i = 0; i < 10; ++i)
             fields[i] =
@@ -344,7 +340,7 @@ CJsonUniquePtr Data::Baseline(const Request& r) {
             return {};
         }
     }
-    std::array<int32_t, 120> values;
+    std::array<int32_t, 30> values;
     for (size_t i = 0; i < values.size(); ++i)
         values[i] = static_cast<int32_t>(Item(thermal, k_thermal[i].name)->valuedouble);
     if (!ApplyThermalTick(values.data(), values.size(), package_.Config().seed, r.tick))
@@ -461,7 +457,7 @@ CJsonUniquePtr Data::Current(const Request& r, const cJSON* baseline) {
         Put(result.get(), "active_alarms", std::move(summaries));
         auto thermal = Item(data, "thermal");
         int hottest = -1, highest_rise = -1;
-        for (int i = 0; i < 12; ++i) {
+        for (int i = 0; i < 3; ++i) {
             auto temperature = Item(thermal, (PointName(i) + ".temperature_c").c_str());
             auto rise = Item(thermal, (PointName(i) + ".rise_k").c_str());
             auto online = Item(thermal, (PointName(i) + ".online").c_str());
@@ -527,9 +523,9 @@ CJsonUniquePtr Data::Current(const Request& r, const cJSON* baseline) {
         return GasPhysical(Item(data, "gas"));
     if (IsTool(r, "get_thermal")) {
         auto thermal = Item(data, "thermal");
-        std::string selector = r.point.empty() ? "T08" : r.point;
+        std::string selector = r.point.empty() ? "all" : r.point;
         int hottest = -1;
-        for (int i = 0; i < 12; ++i) {
+        for (int i = 0; i < 3; ++i) {
             auto temperature = Item(thermal, (PointName(i) + ".temperature_c").c_str());
             if (temperature->valuedouble != kMissing &&
                 (hottest < 0 ||
@@ -548,6 +544,10 @@ CJsonUniquePtr Data::Current(const Request& r, const cJSON* baseline) {
             cJSON_AddStringToObject(entry.get(), "point_id", PointName(point).c_str());
             char phase[2] = {"ABC"[point % 3], 0};
             cJSON_AddStringToObject(entry.get(), "phase", phase);
+            const std::string location_zh = std::string(phase) + "相电缆头";
+            const std::string location_en = std::string("Phase ") + phase + " cable termination";
+            cJSON_AddStringToObject(entry.get(), "location_zh", location_zh.c_str());
+            cJSON_AddStringToObject(entry.get(), "location_en", location_en.c_str());
             for (int field = 0; field < 10; ++field) {
                 if (selected.size() > 3 && field != 0 && field != 2 && field != 4 && field != 9)
                     continue;
@@ -560,6 +560,17 @@ CJsonUniquePtr Data::Current(const Request& r, const cJSON* baseline) {
             }
             auto temperature = Item(entry.get(), "temperature_c");
             auto threshold = Item(entry.get(), "threshold_c");
+            auto rise = Item(entry.get(), "rise_k");
+            auto ambient = Item(entry.get(), "ambient_c");
+            if (cJSON_IsNumber(threshold) && cJSON_IsNumber(ambient))
+                cJSON_AddNumberToObject(entry.get(), "rise_threshold_k",
+                                        threshold->valuedouble - ambient->valuedouble);
+            const bool high =
+                (cJSON_IsNumber(temperature) && cJSON_IsNumber(threshold) &&
+                 temperature->valuedouble > threshold->valuedouble) ||
+                (cJSON_IsNumber(rise) && cJSON_IsNumber(ambient) && cJSON_IsNumber(threshold) &&
+                 rise->valuedouble > threshold->valuedouble - ambient->valuedouble);
+            cJSON_AddStringToObject(entry.get(), "status", high ? "alarm" : "normal");
             if (cJSON_IsNumber(temperature) && cJSON_IsNumber(threshold))
                 cJSON_AddNumberToObject(
                     entry.get(), "threshold_excess_k",
@@ -574,6 +585,7 @@ CJsonUniquePtr Data::Current(const Request& r, const cJSON* baseline) {
             cJSON_AddNullToObject(result.get(), "highest_point_id");
         Put(result.get(), "points", std::move(points));
         cJSON_AddStringToObject(units.get(), "threshold_excess_k", "K");
+        cJSON_AddStringToObject(units.get(), "rise_threshold_k", "K");
         cJSON_AddStringToObject(result.get(), "deviation_definition",
                                 "deviation_k=temperature_c-expected_c; "
                                 "threshold_excess_k=max(0,temperature_c-threshold_c)");
@@ -687,7 +699,7 @@ CJsonUniquePtr Data::History(const Request& r, int64_t offset) {
                              : r.metric;
     std::vector<std::string> names;
     if (std::strcmp(module->name, "thermal") == 0) {
-        auto points = Points(r.point.empty() ? "T08" : r.point);
+        auto points = Points(r.point.empty() ? "T03" : r.point);
         if (points.empty() || points.size() > 3)
             return Failure("HISTORY_REQUIRES_ONE_TO_THREE_POINTS");
         for (int point : points)
@@ -1047,11 +1059,12 @@ CJsonUniquePtr Data::Report(const Request& r) {
                 std::string module;
                 if (!stream.Key(module) || !stream.Take('['))
                     return {};
-                std::string selected = module == "thermal"        ? "T08.temperature_c"
-                                       : module == "environment"  ? "humidity_pct"
-                                       : module == "pd"           ? "B.amplitude_pc"
+                std::string selected = module == "thermal"         ? "T03.temperature_c"
+                                       : module == "environment"   ? "humidity_pct"
+                                       : module == "pd"            ? "B.amplitude_pc"
                                        : module == "breaker_state" ? "opening_count"
-                                                                  : "active_kw";
+                                       : module == "gas"           ? "gas_pressure_p20"
+                                                                   : "active_kw";
                 const auto* definition = Module(module);
                 int field_index = definition ? Field(*definition, selected) : -1;
                 if (field_index < 0)
@@ -1153,11 +1166,11 @@ CJsonUniquePtr Data::Fallback(const Request& r) {
         cJSON_AddNumberToObject(fallback.get(), "active_alarm_count", alarm_count);
     }
     if (IsTool(r, "get_thermal")) {
-        std::string selector = r.point.empty() ? "T08" : r.point;
+        std::string selector = r.point.empty() ? "all" : r.point;
         if (selector == "highest") {
             auto values = Item(fallback.get(), "temperatures_c_x10");
             int highest = 0;
-            for (int point = 1; point < 12; ++point) {
+            for (int point = 1; point < 3; ++point) {
                 if (cJSON_GetArrayItem(values, point)->valuedouble >
                     cJSON_GetArrayItem(values, highest)->valuedouble)
                     highest = point;

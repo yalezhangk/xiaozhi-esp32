@@ -1,6 +1,6 @@
 # RM AirSeT 演示数据契约（schema 1）
 
-> 历史契约（BM100 阶段）；当前 BMM_RM 以 `BMM_RM_IMPLEMENTATION.md` 和生成包内 schema 为准。
+> 历史契约（BM100 阶段）；当前测温以 `RMA_CABLE_THERMAL_V11.md`、生成包内 schema 为准，断路器以 `BMM_RM_IMPLEMENTATION.md` 为准。
 
 ## 当前交付说明
 

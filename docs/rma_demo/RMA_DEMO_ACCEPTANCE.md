@@ -1,6 +1,6 @@
 # Smart PIX DEMO — 测试验收与销大演示指南
 
-> 历史验收稿（BM100 阶段）；当前断路器验收以 `BMM_RM_IMPLEMENTATION.md` 为准。
+> 历史验收稿（BM100 阶段）；当前三相电缆测温见 `RMA_CABLE_THERMAL_V11.md`，断路器验收以 `BMM_RM_IMPLEMENTATION.md` 为准。
 
 > 历史档案：本文保留原 PIX 演示阶段的需求或验收事实，仅供追溯；当前 RMA 实现以源码、`DATA_CONTRACT.md` 和 `xiaozhi_ai_prompt.md` 为准。
 

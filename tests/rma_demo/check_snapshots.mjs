@@ -14,8 +14,8 @@ for (const expected of vectors) {
 }
 // Boundary and missing-value checks run independently of generated normal fixtures.
 const baseline = read("scenarios/normal/baseline.json");
-baseline.data.thermal["T08.temperature_c"] = -2147483648;
-assert.equal(snapshot(baseline, config, 42, "en").data.thermal["T08.temperature_c"], -2147483648);
+baseline.data.thermal["T03.temperature_c"] = -2147483648;
+assert.equal(snapshot(baseline, config, 42, "en").data.thermal["T03.temperature_c"], -2147483648);
 assert.throws(() => snapshot({}, config, -1, "en"), RangeError);
 assert.throws(() => snapshot({}, config, 0, "fr"), RangeError);
 console.log(`PASS: ${vectors.length} Python/JS full snapshots; missing/boundary checks`);

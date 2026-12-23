@@ -345,31 +345,24 @@ std::string Runtime::Submit(Request request) {
                              : request.module == "gas"           ? "gas_pressure_p20"
                                                                 : "active_kw";
         if (request.point.empty() && request.module == "thermal")
-            request.point = "T08";
+            request.point = "T03";
         if (request.point.empty() && request.module == "pd")
             request.point = "B";
         context_.InheritWindow(request.period, request.from_epoch, request.to_epoch);
     }
     if (request.tool == "get_thermal" && request.point.empty()) {
-        request.point = context_.module == "thermal" ? context_.points : "T08";
+        request.point = context_.module == "thermal" ? context_.points : "all";
     }
     if (request.point == "same_group") {
-        constexpr const char* groups[] = {"busbar", "upper", "lower", "cable"};
-        for (const char* group : groups) {
-            if (context_.points == group) {
-                request.point = group;
-                break;
-            }
-        }
+        if (context_.points == "cable")
+            request.point = "cable";
     }
     if (request.point == "same_group") {
         std::string point = context_.points.substr(0, 3);
-        if (point.size() != 3 || point[0] != 'T' || point < "T01" || point > "T12") {
+        if (point.size() != 3 || point[0] != 'T' || point < "T01" || point > "T03") {
             return Data::ErrorResult(request, "POINT_CONTEXT_REQUIRED");
         }
-        constexpr const char* groups[] = {"busbar", "upper", "lower", "cable"};
-        int number = (point[1] - '0') * 10 + point[2] - '0';
-        request.point = groups[(number - 1) / 3];
+        request.point = "cable";
     }
     std::unique_lock<std::mutex> lock(mutex_);
     if (!worker_)
@@ -479,7 +472,7 @@ void Runtime::Present(const std::string& result, const Request& request, uint32_
             if (point)
                 context_.SetBusiness(
                     "thermal",
-                    request.point == "highest" ? Text(point, "point_id", "T08") : request.point,
+                    request.point == "highest" ? Text(point, "point_id", "T03") : request.point,
                     "temperature_c");
         } else if (request.tool == "get_history") {
             context_.SetBusiness(request.module, request.point, request.metric);
@@ -669,7 +662,7 @@ void Runtime::RegisterTools() {
     add("get_asset", "电子铭牌及配置/asset: section=nameplate or solution.",
         {std::vector<Property>{String("section", "nameplate")}});
     add("get_thermal",
-        "12点温度及温升/thermal: point_id=T01..T12, all, highest, busbar, upper, lower, cable, "
+        "三相电缆头温度及温升/thermal: point_id=T01(A), T02(B), T03(C), all, highest, cable, "
         "same_group. For a history follow-up use get_history(points=same_group), inheriting the "
         "window. section=current explicitly requests current values. deviation_k is relative to "
         "expected_c, NOT threshold_c; use threshold_excess_k for excess above threshold.",
@@ -703,7 +696,7 @@ void Runtime::RegisterTools() {
         "历史/history: module=thermal/environment/electrical/pd/breaker_state/gas; metric uses "
         "schema "
         "names (temperature_c,humidity_pct,amplitude_pc,active_kw,opening_count,gas_pressure_p20). "
-        "points=T08,lower,T07,T08,T09 or phase B/ABC for pd. period=24h/7d/30d/3m/6m. Empty "
+        "points=T01,T02,T03,cable or phase B/ABC for pd. period=24h/7d/30d/3m/6m. Empty "
         "parameters inherit context. Optional aligned UTC epoch strings override period.",
         {std::vector<Property>{String("module"), String("metric"), String("points"),
                                String("period"), String("from_epoch", "", 12),
@@ -776,7 +769,7 @@ void Runtime::RegisterTools() {
             request.tool = "get_" + (page == "thermal_detail" ? std::string("thermal") : page);
             if (ParsePage(page, selected)) {
                 navigation.Select(selected);
-                navigation.point = context_.points.size() == 3 ? context_.points : "T08";
+                navigation.point = context_.points.size() == 3 ? context_.points : "T03";
                 if (selected == Page::History && !context_.module.empty()) {
                     navigation.history_module = context_.module;
                     navigation.history_metric = context_.metric;
@@ -792,7 +785,7 @@ void Runtime::RegisterTools() {
             if (page == "thermal")
                 request.point = "all";
             if (page == "thermal_detail")
-                request.point = context_.points.size() == 3 ? context_.points : "T08";
+                request.point = context_.points.size() == 3 ? context_.points : "T03";
             const auto display = p["display_language"].value<std::string>();
             if (!display.empty()) {
                 if (!language_.SetDisplay(display))

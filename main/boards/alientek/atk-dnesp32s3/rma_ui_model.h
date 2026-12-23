@@ -41,7 +41,7 @@ class UiModel {
 public:
     Page page = Page::Brand;
     std::string language = "zh-CN";
-    std::string point = "T08";
+    std::string point = "T03";
     std::string period = "6m";
     std::string history_module = "thermal";
     std::string history_metric = "temperature_c";

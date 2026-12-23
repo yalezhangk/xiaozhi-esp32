@@ -28,12 +28,12 @@ enum class Word {
     Brand
 };
 const char* Tr(Word word, bool en) {
-    constexpr const char* zh[] = {"RMA 概览",        "12点测温",           "测点详情",
+    constexpr const char* zh[] = {"RMA 概览",        "电缆三相测温",       "测点详情",
                                   "历史趋势",        "电子二维码",         "业务摘要",
                                   "正在加载数据…",   "数据不可用，请重试", "备用数据 / 历史不可用",
                                   "数字化中压开关柜"};
     constexpr const char* english[] = {"Operating overview",
-                                       "12-point temperature",
+                                       "Cable temperatures",
                                        "Point detail",
                                        "History",
                                        "Passport QR",
@@ -487,7 +487,7 @@ void UiView::Show(const UiModel& model, const cJSON* result, const lv_font_t* te
                                  ? (en_ ? "Protection" : "保护监测")
                              : model.history_module == "gas"
                                  ? (en_ ? "Gas pressure" : "气压监测")
-                                 : (en_ ? "12-point temperature" : "12点测温");
+                                 : (en_ ? "Cable temperatures" : "电缆三相测温");
             break;
         case Page::Breaker:
         case Page::BreakerEvent:
@@ -569,8 +569,8 @@ void UiView::Show(const UiModel& model, const cJSON* result, const lv_font_t* te
     }
     if (status == "fallback") {
         if (model.page == Page::Thermal || model.page == Page::Detail) {
-            lv_label_set_text(title_, en_ ? "12-point temperature / backup"
-                                          : "12点测温 / 备用");
+            lv_label_set_text(title_, en_ ? "Cable temperatures / backup"
+                                          : "电缆三相测温 / 备用");
             Thermal(data, true);
             return;
         }
@@ -622,8 +622,7 @@ void UiView::Overview(const cJSON* data, bool fallback) {
                               health_status == "severe" || health_status == "alarm";
     const uint32_t condition = !cJSON_IsNumber(score) || !known_health
                                    ? 0x687780
-                               : score->valuedouble < 80 ? 0xFF4D4F
-                                                        : 0x3DCD58;
+                               : health_status == "normal" ? 0x3DCD58 : 0xFFB547;
     SetOverviewLabel(0, en_ ? "MAX TEMP" : "最高温度", 0xA9B9BE);
     SetOverviewLabel(1, Value(data, "highest_temperature_c", "°C"),
                      cJSON_IsNumber(Item(data, "highest_temperature_c")) &&
@@ -635,28 +634,30 @@ void UiView::Overview(const cJSON* data, bool fallback) {
     if (hottest.size() == 3 && hottest[0] == 'T' && hottest[1] >= '0' &&
         hottest[1] <= '1' && hottest[2] >= '0' && hottest[2] <= '9') {
         const int point = (hottest[1] - '0') * 10 + hottest[2] - '0';
-        if (point >= 1 && point <= 12) {
-            constexpr const char* zh_group[] = {"母线", "上触臂", "下触臂", "电缆"};
-            constexpr const char* en_group[] = {"bus", "upper", "lower", "cable"};
-            const int index = point - 1;
-            location = std::string(1, "ABC"[index % 3]) +
-                       (en_ ? " " + std::string(en_group[index / 3])
-                            : "相" + std::string(zh_group[index / 3]));
+        if (point >= 1 && point <= 3) {
+            location = std::string(1, "ABC"[point - 1]) +
+                       (en_ ? " cable" : "相电缆头");
         }
     }
     SetOverviewLabel(2, location, 0xA9B9BE);
     SetOverviewLabel(3, en_ ? "MAX RISE" : "动态温升", 0xA9B9BE);
-    SetOverviewLabel(4, Value(data, "highest_rise_k", " K"), 0xF4F7F6);
     const auto rise_temp = Item(data, "highest_rise_temperature_c");
     const auto rise_limit = Item(data, "highest_rise_threshold_c");
     const bool rise_valid = cJSON_IsNumber(rise_temp) && cJSON_IsNumber(rise_limit);
     const bool rise_high = rise_valid && rise_temp->valuedouble > rise_limit->valuedouble;
-    SetOverviewLabel(5, !rise_valid ? (en_ ? "Unknown" : "未知")
-                        : rise_high ? (en_ ? "Alarm" : "告警")
-                                    : (en_ ? "Normal" : "正常"),
-                     !rise_valid ? 0x687780 : rise_high ? 0xFF4D4F : 0x3DCD58);
-    const bool score_valid = cJSON_IsNumber(score) && score->valuedouble >= 0 &&
-                             score->valuedouble <= 100;
+    SetOverviewLabel(4, Value(data, "highest_rise_k", " K"),
+                     !rise_valid ? 0x687780
+                     : rise_high ? 0xFF4D4F
+                                 : 0xF4F7F6);
+    SetOverviewLabel(5,
+                     !rise_valid ? (en_ ? "Unknown" : "未知")
+                     : rise_high ? (en_ ? "Alarm" : "告警")
+                                 : (en_ ? "Normal" : "正常"),
+                     !rise_valid ? 0x687780
+                     : rise_high ? 0xFF4D4F
+                                 : 0x3DCD58);
+    const bool score_valid =
+        cJSON_IsNumber(score) && score->valuedouble >= 0 && score->valuedouble <= 100;
     const int health_value = score_valid ? static_cast<int>(score->valuedouble) : 0;
     if (lv_arc_get_value(health_arc_) != health_value)
         lv_arc_set_value(health_arc_, health_value);
@@ -664,17 +665,19 @@ void UiView::Overview(const cJSON* data, bool fallback) {
         lv_obj_set_style_arc_color(health_arc_, lv_color_hex(condition), LV_PART_INDICATOR);
         arc_color_ = condition;
     }
-    SetOverviewLabel(6, score_valid ? Value(health, "index", "", 0) : "--", 0xF4F7F6);
+    SetOverviewLabel(6, score_valid ? Value(health, "index", "", 0) : "--", condition);
     SetOverviewLabel(7, en_ ? "HEALTH" : "健康指数", 0xA9B9BE);
-    SetOverviewLabel(8, fallback ? (en_ ? "Limited data" : "数据受限")
-                        : alarm_count < 0 ? (en_ ? "Unknown" : "未知")
-                        : !score_valid ? (en_ ? "Unknown" : "未知")
-                        : score->valuedouble < 80 ? (en_ ? "Alarm" : "健康告警")
-                        : health_status == "normal" ? (en_ ? "Healthy" : "健康")
-                        : health_status == "warning" ? (en_ ? "Warning" : "预警")
-                        : health_status == "severe" || health_status == "alarm"
-                            ? (en_ ? "Alarm" : "告警")
-                            : (en_ ? "Unknown" : "未知"), condition);
+    SetOverviewLabel(8,
+                     fallback                     ? (en_ ? "Limited data" : "数据受限")
+                     : alarm_count < 0            ? (en_ ? "Unknown" : "未知")
+                     : !score_valid               ? (en_ ? "Unknown" : "未知")
+                     : score->valuedouble < 80    ? (en_ ? "Alarm" : "健康告警")
+                     : health_status == "normal"  ? (en_ ? "Normal" : "正常")
+                     : health_status == "warning" ? (en_ ? "Warning" : "预警")
+                     : health_status == "severe" || health_status == "alarm"
+                         ? (en_ ? "Alarm" : "告警")
+                         : (en_ ? "Unknown" : "未知"),
+                     condition);
     auto environment = Item(data, "environment");
     auto environment_online = Item(environment, "online");
     SetOverviewLabel(9, cJSON_IsNumber(environment_online) &&
@@ -728,60 +731,62 @@ void UiView::Overview(const cJSON* data, bool fallback) {
 }
 
 void UiView::Thermal(const cJSON* data, bool fallback) {
-    Label(0, 0, 65, en_ ? "POINT" : "测点", nullptr, 0xA9B9BE);
-    for (int phase = 0; phase < 3; ++phase)
-        Label(70 + 78 * phase, 0, 76, std::string(1, "ABC"[phase]),
-              &lv_font_montserrat_14, 0xA9B9BE);
-    constexpr const char* zh[] = {"母线", "上触臂", "下触臂", "电缆"};
-    constexpr const char* english[] = {"Busbar", "Upper", "Lower", "Cable"};
     auto points = Item(data, "points");
     auto backup = Item(data, "temperatures_c_x10");
-    for (int group = 0; group < 4; ++group) {
-        auto group_label = Label(0, 34 + group * 40, 66, (en_ ? english : zh)[group]);
-        lv_label_set_long_mode(group_label, LV_LABEL_LONG_CLIP);
-        for (int phase = 0; phase < 3; ++phase) {
-            char id[4];
-            std::snprintf(id, sizeof(id), "T%02d", group * 3 + phase + 1);
-            const cJSON* point = nullptr;
-            for (int i = 0; i < cJSON_GetArraySize(points); ++i) {
-                auto item = cJSON_GetArrayItem(points, i);
-                if (Text(item, "point_id") == id)
-                    point = item;
-            }
-            const int x = 70 + phase * 78;
-            const int y = 23 + group * 40;
-            auto card = lv_obj_create(body_);
-            Plain(card);
-            lv_obj_set_pos(card, x, y);
-            lv_obj_set_size(card, 76, 37);
-            lv_obj_set_style_radius(card, 4, 0);
-            lv_obj_set_style_bg_color(card, lv_color_hex(0x142127), 0);
-            lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-            const auto temperature = Item(point, "temperature_c");
-            const auto threshold = Item(point, "threshold_c");
-            const auto online = Item(point, "online");
-            const bool valid = cJSON_IsNumber(online) && online->valueint == 1 &&
-                               cJSON_IsNumber(temperature) && std::isfinite(temperature->valuedouble);
-            const auto backup_value = cJSON_GetArrayItem(backup, group * 3 + phase);
-            const bool backup_valid = fallback && cJSON_IsNumber(backup_value) &&
-                                      backup_value->valuedouble >= -500 &&
-                                      backup_value->valuedouble <= 2000;
-            const bool high = valid && cJSON_IsNumber(threshold) &&
-                              temperature->valuedouble > threshold->valuedouble;
-            auto id_label = Label(x + 5, y + 1, 66, id, &lv_font_montserrat_14, 0xA9B9BE);
-            lv_label_set_long_mode(id_label, LV_LABEL_LONG_CLIP);
-            char backup_text[16];
-            if (backup_valid)
-                std::snprintf(backup_text, sizeof(backup_text), "%.1f",
-                              backup_value->valuedouble / 10.0);
-            auto value = Label(x + 5, y + 15, 68,
-                               fallback ? (backup_valid ? backup_text : "--")
-                                        : (valid ? Value(point, "temperature_c") : "--"),
-                               &font_noto_sans_basic_20_4,
-                               fallback ? 0xA9B9BE
-                                        : !valid ? 0x687780 : high ? 0xFFB547 : 0xF4F7F6);
-            lv_label_set_long_mode(value, LV_LABEL_LONG_CLIP);
+    for (int phase = 0; phase < 3; ++phase) {
+        char id[4];
+        std::snprintf(id, sizeof(id), "T%02d", phase + 1);
+        const cJSON* point = nullptr;
+        for (int i = 0; i < cJSON_GetArraySize(points); ++i) {
+            auto item = cJSON_GetArrayItem(points, i);
+            if (Text(item, "point_id") == id)
+                point = item;
         }
+        const int x = 4;
+        const int y = 26 + phase * 54;
+        auto card = lv_obj_create(body_);
+        Plain(card);
+        lv_obj_set_pos(card, x, y);
+        lv_obj_set_size(card, 300, 50);
+        lv_obj_set_style_radius(card, 4, 0);
+        lv_obj_set_style_bg_color(card, lv_color_hex(0x142127), 0);
+        lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+        const auto temperature = Item(point, "temperature_c");
+        const auto threshold = Item(point, "threshold_c");
+        const auto online = Item(point, "online");
+        const bool valid = cJSON_IsNumber(online) && online->valueint == 1 &&
+                           cJSON_IsNumber(temperature) && std::isfinite(temperature->valuedouble);
+        const auto backup_value = cJSON_GetArrayItem(backup, phase);
+        const bool backup_valid = fallback && cJSON_IsNumber(backup_value) &&
+                                  backup_value->valuedouble >= -500 &&
+                                  backup_value->valuedouble <= 2000;
+        const bool high =
+            valid && cJSON_IsNumber(threshold) && temperature->valuedouble > threshold->valuedouble;
+        const std::string title = std::string(1, "ABC"[phase]) + (en_ ? " CABLE" : " 相电缆头");
+        auto id_label =
+            Label(x + 8, y + 3, 170, title, nullptr, high ? 0xFF4D4F : 0xA9B9BE);
+        lv_label_set_long_mode(id_label, LV_LABEL_LONG_CLIP);
+        char backup_text[16];
+        if (backup_valid)
+            std::snprintf(backup_text, sizeof(backup_text), "%.1f",
+                          backup_value->valuedouble / 10.0);
+        auto value = Label(x + 8, y + 23, 92,
+                           fallback ? (backup_valid ? backup_text : "--")
+                                    : (valid ? Value(point, "temperature_c") : "--"),
+                           &font_noto_sans_basic_20_4,
+                           fallback ? 0xA9B9BE
+                           : !valid ? 0x687780
+                           : high   ? 0xFF4D4F
+                                    : 0xF4F7F6);
+        lv_label_set_long_mode(value, LV_LABEL_LONG_CLIP);
+        Label(x + 112, y + 26, 98,
+              fallback ? "--" : (en_ ? "Rise " : "温升 ") + Value(point, "rise_k", " K"), nullptr,
+              high ? 0xFF4D4F : 0xF4F7F6);
+        Label(x + 222, y + 25, 73,
+              fallback ? "--"
+              : high   ? (en_ ? "ALARM" : "告警")
+                       : (en_ ? "NORMAL" : "正常"),
+              nullptr, high ? 0xFF4D4F : 0x3DCD58);
     }
 }
 
@@ -1485,17 +1490,30 @@ void UiView::Business(Page page, const cJSON* data) {
                 const bool recovered = Text(evidence, "status") == "recovered";
                 const int y = 27 + i * 38;
                 const auto point = Text(evidence, "point_id", Text(evidence, "module"));
+                const bool cable_rise = Text(evidence, "field") == "T03.rise_k";
                 CompactLabel(5, y, 165,
-                             point == "T08" ? (en_ ? "Phase B lower contact" : "B相下触臂") : point,
+                             point == "T03"
+                                 ? (cable_rise ? (en_ ? "C cable rise" : "C相电缆头温升")
+                                               : (en_ ? "C cable temp" : "C相电缆头温度"))
+                                 : point,
                              0xF4F7F6);
-                CompactLabel(5, y + 19, 164, when(event), 0xA9B9BE);
+                CompactLabel(5, y + 19, 164,
+                             Value(evidence, "value") + "/" + Value(evidence, "threshold") +
+                                 (cable_rise ? " K" : " °C"),
+                             0xA9B9BE);
                 auto badge = CompactLabel(207, y + 5, 95,
                                           recovered                ? (en_ ? "Recovered" : "已恢复")
                                           : severity == "critical" ? (en_ ? "Critical" : "严重")
+                                          : severity == "alarm"    ? (en_ ? "Alarm" : "告警")
                                           : severity == "warning"  ? (en_ ? "Warning" : "预警")
                                                                    : "--",
-                                          recovered ? 0xA9B9BE : 0xFF8B5C);
+                                          recovered                                       ? 0xA9B9BE
+                                          : severity == "critical" || severity == "alarm" ? 0xFF4D4F
+                                          : severity == "warning"                         ? 0xFFB547
+                                                                  : 0x687780);
                 lv_obj_set_style_text_align(badge, LV_TEXT_ALIGN_RIGHT, 0);
+                auto time_label = CompactLabel(207, y + 21, 95, when(event), 0xA9B9BE);
+                lv_obj_set_style_text_align(time_label, LV_TEXT_ALIGN_RIGHT, 0);
             }
             if (!count)
                 CompactLabel(5, 32, 250, en_ ? "No alarm records" : "无告警记录", 0x3DCD58);

@@ -30,7 +30,8 @@ class DemoConfig(StrictModel):
     generator_version: Literal["1.0.0"]
     algorithm_version: Literal[
         "demo-model-1", "demo-model-2", "demo-model-3", "demo-model-4",
-        "demo-model-5-bmm-rm", "demo-model-6-zmj60r"
+        "demo-model-5-bmm-rm", "demo-model-6-zmj60r", "demo-model-7-cable3",
+        "demo-model-8-cable3"
     ]
     device_id: Literal["RM AirSet-AH01"]
     seed: int = Field(strict=True, ge=0, le=2147483647)
@@ -191,7 +192,7 @@ def metric(
 
 def schemas() -> dict[str, list[Metric]]:
     thermal = []
-    for point in range(1, 13):
+    for point in range(1, 4):
         for name, unit, low, high in (
             ("temperature_c", "°C", -500, 2000),
             ("ambient_c", "°C", -500, 1000),
@@ -403,7 +404,7 @@ def snapshot(
         as_of=baseline["as_of"] + tick * config.tick_seconds,
     )
     values = result["data"]["thermal"]
-    for point in range(1, 13):
+    for point in range(1, 4):
         delta = 0 if tick == 0 else (tick * 7 + point * 13 + config.seed) % 17 - 8
         for field in ("temperature_c", "rise_k", "deviation_k"):
             key = f"T{point:02d}.{field}"

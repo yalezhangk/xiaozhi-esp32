@@ -72,22 +72,22 @@ Page UiModel::Step(int direction) const {
                               Page::Pd,
                               Page::Alarms,
                               Page::Passport};
-    const Page current = page == Page::Detail ? Page::Thermal
-                         : page == Page::BreakerGeometry || page == Page::BreakerEvent
-                             ? Page::Breaker
-                         : page == Page::PdDetail ? Page::Pd
-                         : page == Page::ElectricalDetail ? Page::Protection
-                         : page == Page::AlarmDetail ? Page::Alarms
-                         : page == Page::Asset || page == Page::AssetRatings ||
-                                   page == Page::AssetSafety || page == Page::Inventory
-                             ? Page::Passport
-                         : page == Page::History
-                             ? (history_module == "environment" ? Page::Environment
-                                : history_module == "breaker_state" ? Page::BreakerLife
-                                : history_module == "pd" ? Page::Pd
-                                : history_module == "electrical" ? Page::Protection
-                                : Page::Thermal)
-                             : page;
+    const Page current =
+        page == Page::Detail                                          ? Page::Thermal
+        : page == Page::BreakerGeometry || page == Page::BreakerEvent ? Page::Breaker
+        : page == Page::PdDetail                                      ? Page::Pd
+        : page == Page::ElectricalDetail                              ? Page::Protection
+        : page == Page::AlarmDetail                                   ? Page::Alarms
+        : page == Page::Asset || page == Page::AssetRatings || page == Page::AssetSafety ||
+                page == Page::Inventory
+            ? Page::Passport
+        : page == Page::History ? (history_module == "environment"     ? Page::Environment
+                                   : history_module == "gas"           ? Page::Gas
+                                   : history_module == "breaker_state" ? Page::BreakerLife
+                                   : history_module == "pd"            ? Page::Pd
+                                   : history_module == "electrical"    ? Page::Protection
+                                                                       : Page::Thermal)
+                                : page;
     auto found = std::find(std::begin(chain), std::end(chain), current);
     if (found == std::end(chain))
         return Page::Overview;
@@ -190,7 +190,7 @@ void UiModel::Accept(const std::string& result, const std::string& display_langu
         for (auto& item : results_)
             item.clear();
         passport_source_.clear();
-        point = "T08";
+        point = "T03";
         period = "6m";
         history_module = "thermal";
         history_metric = "temperature_c";
@@ -319,7 +319,7 @@ std::string UiModel::PassportUrl() const {
                 continue;
             id = id.substr(0, separator);
         }
-        if (id.size() == 3 && id[0] == 'T' && id >= "T01" && id <= "T12")
+        if (id.size() == 3 && id[0] == 'T' && id >= "T01" && id <= "T03")
             points += (points.empty() ? "" : ",") + id;
     }
     if (cJSON_GetArraySize(entries) > 3 && passport_business_ == "thermal")

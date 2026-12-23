@@ -103,11 +103,11 @@ def validate_manifest(root: Path) -> tuple[Manifest, DemoConfig]:
     )
     points = read_json(root / "config" / "inventory.json")["points"]
     require(
-        [item["id"] for item in points] == [f"T{i:02d}" for i in range(1, 13)],
-        "Twelve ordered unique points required",
+        [item["id"] for item in points] == [f"T{i:02d}" for i in range(1, 4)],
+        "Three ordered cable points required",
     )
     require(
-        [item["phase"] for item in points] == list("ABC" * 4),
+        [item["phase"] for item in points] == list("ABC"),
         "Point phase mapping",
     )
     return manifest, config
@@ -285,7 +285,7 @@ def validate_semantics(
             "Energy must not decrease",
         )
         previous_energy = electrical[11], electrical[12]
-        for point in range(12):
+        for point in range(3):
             (
                 temperature,
                 ambient,
@@ -345,7 +345,7 @@ def validate_semantics(
     recorded: dict[str, list[list[Any]]] = {}
     for item in events["alarm"]:
         data = item["data"]
-        recorded.setdefault(data["module"], []).append(
+        recorded.setdefault(data.get("condition", data["module"]), []).append(
             [
                 item["timestamp"],
                 data["last_observed_at"],
@@ -364,7 +364,7 @@ def validate_semantics(
             "Daily breaker state/counters differ from action events",
         )
     conditions = active_conditions(baseline["data"], baseline["mechanical"])
-    require(baseline["health"] == health(), "Fixed health display mismatch")
+    require(baseline["health"] == health(bool(active_segments)), "Health display mismatch")
     active = [
         item for item in events["alarm"] if item["data"]["status"] == "active"
     ]
@@ -373,7 +373,7 @@ def validate_semantics(
         "Active alarm IDs",
     )
     require(
-        set(conditions) == {item["data"]["module"] for item in active},
+        set(conditions) == {item["data"].get("condition", item["data"]["module"]) for item in active},
         "Active alarms inconsistent",
     )
     for item in events["alarm"]:
@@ -389,7 +389,7 @@ def validate_semantics(
             "Alarm recovery",
         )
     for item in active:
-        value, threshold, field = conditions[item["data"]["module"]]
+        value, threshold, field = conditions[item["data"].get("condition", item["data"]["module"])]
         require(
             (
                 item["data"]["value"],
@@ -401,11 +401,11 @@ def validate_semantics(
         )
     expected = {
         "normal": set(),
-        "thermal": {"thermal"},
+        "thermal": {"thermal_temperature", "thermal_rise"},
         "humid": {"environment"},
         "breaker": {"breaker"},
         "pd": {"pd"},
-        "combined": {"thermal", "environment", "breaker", "pd"},
+        "combined": {"thermal_temperature", "thermal_rise", "environment", "breaker", "pd"},
     }
     require(
         set(conditions) == expected[scene],
@@ -414,9 +414,9 @@ def validate_semantics(
     if scene in ("thermal", "combined"):
         values = baseline["data"]["thermal"]
         hottest = max(
-            range(1, 13), key=lambda p: values[f"T{p:02d}.temperature_c"]
+            range(1, 4), key=lambda p: values[f"T{p:02d}.temperature_c"]
         )
-        require(hottest == 8, "Thermal demonstration must identify T08")
+        require(hottest == 3, "Thermal demonstration must identify C cable termination")
 
 
 def validate_reports(

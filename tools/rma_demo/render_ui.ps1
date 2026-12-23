@@ -18,9 +18,9 @@ try {
     $rmaRequests = @(
         '{"tool":"get_overview","tick":0}',
         '{"tool":"get_thermal","point":"all","tick":0}',
-        '{"tool":"get_thermal","point":"T08","tick":0}',
-        '{"tool":"get_history","point":"T08","period":"6m","tick":0}',
-        '{"tool":"get_history","point":"lower","period":"6m","tick":0}',
+        '{"tool":"get_thermal","point":"T03","tick":0}',
+        '{"tool":"get_history","point":"T03","period":"6m","tick":0}',
+        '{"tool":"get_history","point":"cable","period":"6m","tick":0}',
         '{"tool":"get_environment","tick":0}',
         '{"tool":"get_breaker","section":"mechanical","tick":0}',
         '{"tool":"get_breaker","section":"mechanical","tick":0}',

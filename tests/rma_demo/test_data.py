@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import os
 import sys
 import tempfile
@@ -42,6 +43,36 @@ DATA = Path(
 
 
 class ContractTests(unittest.TestCase):
+    def test_three_cable_points_and_persistent_c_phase_alarms(self) -> None:
+        self.assertEqual(
+            [item["id"] for item in read_json(DATA / "config/inventory.json")["points"]],
+            ["T01", "T02", "T03"],
+        )
+        baseline = read_json(DATA / "scenarios/thermal/baseline.json")
+        alarms = [
+            json.loads(line)
+            for line in (DATA / "scenarios/thermal/events/alarm.jsonl").read_text(
+                encoding="utf-8"
+            ).splitlines()
+        ]
+        active = [item for item in alarms if item["id"] in baseline["active_alarm_ids"]]
+        self.assertEqual(
+            {item["data"]["field"] for item in active},
+            {"T03.temperature_c", "T03.rise_k"},
+        )
+        self.assertEqual(baseline["health"], {"index": 97, "status": "normal"})
+        self.assertEqual({item["data"]["severity"] for item in active}, {"alarm"})
+        for tick in (0, 1, 42, CONFIG.max_tick):
+            values = snapshot(baseline, CONFIG, tick, "zh-CN")["data"]["thermal"]
+            self.assertEqual({name[:3] for name in values}, {"T01", "T02", "T03"})
+            for point in ("T01", "T02"):
+                self.assertLess(values[f"{point}.temperature_c"], values[f"{point}.threshold_c"])
+            self.assertGreater(values["T03.temperature_c"], values["T03.threshold_c"])
+            self.assertGreater(
+                values["T03.rise_k"],
+                values["T03.threshold_c"] - values["T03.ambient_c"],
+            )
+
     def test_six_calendar_months_and_leap_year(self) -> None:
         self.assertEqual(CONFIG.count, 17568)
         value = CONFIG.model_dump(mode="json")
@@ -208,7 +239,7 @@ class ContractTests(unittest.TestCase):
             self.assertLessEqual(abs(current_gas["gas_density"] / 100 -
                                      p20_bar * 100000 / (287.05 * 293.15)),
                                  0.005)
-            for point in range(1, 13):
+            for point in range(1, 4):
                 key = f"T{point:02d}.temperature_c"
                 self.assertLessEqual(
                     abs(current["thermal"][key] - original["data"]["thermal"][key]),
@@ -239,10 +270,10 @@ class ContractTests(unittest.TestCase):
                 self.assertEqual(pd[repetition], 100 + pd[amplitude] // 4)
                 self.assertEqual(pd[peak], baseline_pd[peak])
                 self.assertLessEqual(pd[amplitude], pd[peak])
-        baseline["data"]["thermal"]["T08.temperature_c"] = MISSING
+        baseline["data"]["thermal"]["T03.temperature_c"] = MISSING
         self.assertEqual(
             snapshot(baseline, CONFIG, 42, "en")["data"]["thermal"][
-                "T08.temperature_c"
+                "T03.temperature_c"
             ],
             MISSING,
         )
@@ -259,7 +290,7 @@ class ContractTests(unittest.TestCase):
         fallback_path = DATA.parents[3] / "rma_demo_firmware/fallback.json"
         fallback = read_json(fallback_path)
         self.assertEqual(fallback["scene_id"], "normal")
-        self.assertEqual(len(fallback["temperatures_c_x10"]), 12)
+        self.assertEqual(len(fallback["temperatures_c_x10"]), 3)
         self.assertFalse(fallback["history_available"])
         self.assertEqual(fallback["status"], "fallback")
         self.assertNotIn("history", fallback)

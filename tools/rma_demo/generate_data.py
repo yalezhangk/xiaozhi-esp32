@@ -30,25 +30,18 @@ from contract import (
 
 LOGGER = logging.getLogger(__name__)
 MODULES = ("thermal", "environment", "breaker", "pd", "electrical")
-GROUPS = (
-    ("busbar", "主母线搭接", "Main busbar joint"),
-    ("upper", "断路器上触臂", "Circuit breaker upper contact arm"),
-    ("lower", "断路器下触臂", "Circuit breaker lower contact arm"),
-    ("cable", "电缆搭接", "Cable joint"),
-)
 
 
 def inventory() -> dict[str, Any]:
     points = []
-    for index in range(12):
-        group, zh, en = GROUPS[index // 3]
+    for index in range(3):
         points.append(
             {
                 "id": f"T{index + 1:02d}",
-                "group": group,
-                "phase": "ABC"[index % 3],
-                "zh-CN": zh,
-                "en": en,
+                "group": "cable",
+                "phase": "ABC"[index],
+                "zh-CN": f"{'ABC'[index]} 相电缆头",
+                "en": f"Phase {'ABC'[index]} cable termination",
                 "source": "DEMO",
                 "sensor_id": f"TH-{index + 1:02d}",
             }
@@ -272,11 +265,18 @@ def active_conditions(
 ) -> dict[str, tuple[int, int, str]]:
     t, env, pd = data["thermal"], data["environment"], data["pd"]
     result = {}
-    if t["T08.temperature_c"] > t["T08.threshold_c"]:
-        result["thermal"] = (
-            t["T08.temperature_c"],
-            t["T08.threshold_c"],
-            "T08.temperature_c",
+    if t["T03.temperature_c"] > t["T03.threshold_c"]:
+        result["thermal_temperature"] = (
+            t["T03.temperature_c"],
+            t["T03.threshold_c"],
+            "T03.temperature_c",
+        )
+    rise_threshold = t["T03.threshold_c"] - t["T03.ambient_c"]
+    if t["T03.rise_k"] > rise_threshold:
+        result["thermal_rise"] = (
+            t["T03.rise_k"],
+            rise_threshold,
+            "T03.rise_k",
         )
     if env["humidity_pct"] >= 850:
         result["environment"] = (env["humidity_pct"], 850, "humidity_pct")
@@ -293,9 +293,9 @@ def active_conditions(
     return result
 
 
-def health() -> dict[str, Any]:
+def health(has_alarm: bool = False) -> dict[str, Any]:
     return {
-        "index": 98,
+        "index": 97 if has_alarm else 98,
         "status": "normal",
     }
 
@@ -401,13 +401,13 @@ def histories(
             protection_active,
         ]
         thermal = []
-        for point in range(12):
+        for point in range(3):
             expected = (
                 ambient + 70 + (load * load * (20 + point // 3)) // 100000
             )
             deviation = ((config.seed + point * 13 + index // 16) % 7) - 3
-            if point == 7 and scene in ("thermal", "combined"):
-                deviation += round(250 * progress)
+            if point == 2 and scene in ("thermal", "combined"):
+                deviation += 250
             temperature = expected + deviation
             rate = (
                 0
@@ -486,19 +486,20 @@ def histories(
                     timestamp,
                     len(events["alarm"]) + 1,
                     {
-                        "module": module,
+                        "module": "thermal" if module.startswith("thermal_") else module,
+                        "condition": module,
                         "device_id": config.device_id,
-                        "point_id": "T08" if module == "thermal" else None,
+                        "point_id": "T03" if module.startswith("thermal_") else None,
                         "field": field,
                         "value": value,
                         "threshold": threshold,
                         "scale": 10 if module != "electrical" else 1,
-                        "severity": "warning",
+                        "severity": "alarm" if module.startswith("thermal_") else "warning",
                         "status": "active",
                         "recovered_at": None,
                         "last_observed_at": timestamp,
                         "evidence": "synthetic_threshold_crossing",
-                        "cause_id": f"CAUSE_{module.upper()}",
+                        "cause_id": "CAUSE_THERMAL" if module.startswith("thermal_") else f"CAUSE_{module.upper()}",
                         "recommendation_id": "QUALIFIED_INSPECTION",
                     },
                 )
@@ -554,7 +555,7 @@ def histories(
             "earth_switch": "open",
             "interlock_ok": True,
         },
-        "health": health(),
+        "health": health(bool(alarms)),
         "active_alarm_ids": [item["id"] for item in alarms.values()],
     }
     return rows, baseline
@@ -1048,6 +1049,9 @@ def generate(config: DemoConfig, output: Path) -> tuple[Path, Path]:
         write_json(web / "media" / f"{key}.json", data)
     make_manifest(tf, config, source_hash, "tf")
     make_manifest(web, config, source_hash, "web")
+    for name in ("index.html", "app.mjs"):
+        shutil.copyfile(ROOT / "rma_web" / name, output / "rma_demo_web" / name)
+    shutil.copyfile(ROOT / "tools/rma_demo/snapshot.mjs", output / "rma_demo_web/snapshot.mjs")
     fallback = {
         "schema_version": 1,
         "dataset_version": config.dataset_version,
@@ -1061,7 +1065,7 @@ def generate(config: DemoConfig, output: Path) -> tuple[Path, Path]:
         "nameplate": device_info(config),
         "temperatures_c_x10": [
             normal["data"]["thermal"][f"T{point:02d}.temperature_c"]
-            for point in range(1, 13)
+            for point in range(1, 4)
         ],
         "positions": normal["positions"],
         "health": normal["health"],

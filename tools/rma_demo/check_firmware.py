@@ -22,7 +22,7 @@ def contains_history_header(app: bytes) -> bool:
             )
             if (
                 version == 1
-                and width in (6, 7, 15, 18, 120)
+                and width in (5, 6, 7, 15, 18, 30, 120)
                 and size == width * 4
                 and start > 0
                 and interval in (900, 86400)
@@ -47,7 +47,7 @@ def main() -> int:
             data["scene_id"] == "normal"
             and data["status"] == "fallback"
             and data["history_available"] is False
-            and len(data["temperatures_c_x10"]) == 12,
+            and len(data["temperatures_c_x10"]) == 3,
             "Not a minimal normal fallback",
         )
         require(

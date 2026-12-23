@@ -11,7 +11,7 @@ export function snapshot(baseline, config, tick, language) {
   result.language = language;
   result.as_of = baseline.as_of + tick * config.tick_seconds;
   const values = result.data.thermal;
-  for (let point = 1; point <= 12; point++) {
+  for (let point = 1; point <= 3; point++) {
     const delta = tick === 0 ? 0 : (tick * 7 + point * 13 + config.seed) % 17 - 8;
     for (const field of ["temperature_c", "rise_k", "deviation_k"]) {
       const key = `T${String(point).padStart(2, "0")}.${field}`;

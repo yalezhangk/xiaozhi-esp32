@@ -127,24 +127,24 @@ class UiTests(unittest.TestCase):
                 )
             )
 
-    def test_v9_health_and_t08_alarm_are_present_together(self) -> None:
+    def test_normal_health_and_c_phase_double_alarm_are_present_together(self) -> None:
         overview = self.probe.query("get_overview", scene="thermal", tick=0)
         thermal = self.probe.query(
-            "get_thermal", scene="thermal", point="T08", tick=0
+            "get_thermal", scene="thermal", point="T03", tick=0
         )
         alarms = self.probe.query(
             "get_alarms", scene="thermal", status="active", tick=0
         )
-        self.assertEqual(overview["data"]["health"]["index"], 98)
+        self.assertEqual(overview["data"]["health"], {"index": 97, "status": "normal"})
         point = thermal["data"]["points"][0]
-        self.assertEqual(point["point_id"], "T08")
+        self.assertEqual(point["point_id"], "T03")
         self.assertEqual(point["temperature_c"], 61.0)
         self.assertEqual(point["rise_k"], 37.1)
-        self.assertEqual(point["threshold_c"], 48.3)
-        self.assertEqual(len(alarms["data"]["events"]), 1)
+        self.assertEqual(point["threshold_c"], 47.8)
+        self.assertEqual(len(alarms["data"]["events"]), 2)
         self.assertEqual(
-            alarms["data"]["events"][0]["data"]["field"],
-            "T08.temperature_c",
+            {event["data"]["field"] for event in alarms["data"]["events"]},
+            {"T03.temperature_c", "T03.rise_k"},
         )
         thermal["ui_page"] = "thermal_detail"
         self.assertEqual(
@@ -167,7 +167,7 @@ class UiTests(unittest.TestCase):
         self.assertEqual(state["query_module"], "environment")
         self.assertEqual(state["query_metric"], "ambient_c")
         self.assertEqual(state["query_point"], "")
-        self.assertEqual(self.probe.query("__ui", action="next")["page"], "breaker")
+        self.assertEqual(self.probe.query("__ui", action="next")["page"], "gas")
 
     def test_gas_history_keeps_gas_metric_and_navigation(self) -> None:
         history = self.probe.query(
@@ -196,7 +196,7 @@ class UiTests(unittest.TestCase):
     def test_pending_replaces_visible_values_and_scene_clears_passport(
         self,
     ) -> None:
-        result = self.probe.query("get_thermal", point="T08", tick=0)
+        result = self.probe.query("get_thermal", point="T03", tick=0)
         result["ui_page"] = "thermal_detail"
         self.probe.query("__ui", action="accept", payload=result)
         pending = {"ui_page": "history", "status": "pending"}
@@ -227,7 +227,7 @@ class UiTests(unittest.TestCase):
 
     def test_snapshot_language_and_history_passport_context(self) -> None:
         result = self.probe.query(
-            "get_history", point="T08", period="6m", tick=42
+            "get_history", point="T03", period="6m", tick=42
         )
         result["ui_page"], result["ui_period"] = "history", "6m"
         result["passport"] = {"url": "https://example.invalid/rma/?v=ignored"}
@@ -241,7 +241,7 @@ class UiTests(unittest.TestCase):
         query = parse_qs(parsed.query)
         self.assertEqual(
             (query["k"], query["lang"], query["p"], query["t"]),
-            (["42"], ["en"], ["T08"], ["6m"]),
+            (["42"], ["en"], ["T03"], ["6m"]),
         )
         self.assertEqual(parsed.fragment, "history")
         self.assertEqual(state["snapshot_id"], 42)
@@ -252,7 +252,7 @@ class UiTests(unittest.TestCase):
         )
 
     def test_unconfigured_and_unsafe_link_produce_no_qr(self) -> None:
-        result = self.probe.query("get_thermal", point="T08")
+        result = self.probe.query("get_thermal", point="T03")
         result["ui_page"] = "passport"
         result.pop("passport", None)
         state = self.probe.query("__ui", action="accept", payload=result)
@@ -307,13 +307,13 @@ class UiTests(unittest.TestCase):
                 )
 
     def test_passport_keeps_all_three_history_points(self) -> None:
-        result = self.probe.query("get_history", point="lower", period="6m")
+        result = self.probe.query("get_history", point="cable", period="6m")
         result["ui_page"], result["ui_period"] = "history", "6m"
         result["passport"] = {"url": "https://example.invalid/rma/"}
         self.probe.query("__ui", action="accept", payload=result)
         state = self.probe.query("__ui", action="select", page="passport")
         query = parse_qs(urlsplit(state["url"]).query)
-        self.assertEqual(query["p"], ["T07,T08,T09"])
+        self.assertEqual(query["p"], ["T01,T02,T03"])
 
 
 if __name__ == "__main__":
