@@ -17,6 +17,7 @@ add_executable(rma_ui_render render.cc
     "${RMA_FONTS}/src/font_noto_sans_basic_30_4.c"
     "${RMA_FONTS}/src/font_material_symbols_20_4.c" "${RMA_QR}/qrcodegen.c")
 target_include_directories(rma_ui_render PRIVATE "${RMA_BOARD}" "${RMA_ROOT}/main"
+    "${RMA_ROOT}/main/display/lvgl_display"
     "${RMA_ROOT}/managed_components/espressif__cjson/cJSON" "${RMA_FONTS}/include" "${RMA_QR}")
 target_link_libraries(rma_ui_render PRIVATE lvgl)
 target_compile_definitions(rma_ui_render PRIVATE LV_LVGL_H_INCLUDE_SIMPLE)

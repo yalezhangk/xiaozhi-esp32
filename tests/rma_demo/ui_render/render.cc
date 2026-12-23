@@ -15,6 +15,26 @@ LV_FONT_DECLARE(font_noto_sans_basic_20_4);
 LV_FONT_DECLARE(font_material_symbols_20_4);
 
 namespace {
+// Host fixture only: verify LVGL detaches an image before its backing storage dies.
+class PreviewImage : public LvglImage {
+public:
+    explicit PreviewImage(int& released) : released_(released), pixels_(224 * 168, 0x1668) {
+        descriptor_.header.magic = LV_IMAGE_HEADER_MAGIC;
+        descriptor_.header.cf = LV_COLOR_FORMAT_RGB565;
+        descriptor_.header.w = 224;
+        descriptor_.header.h = 168;
+        descriptor_.header.stride = 448;
+        descriptor_.data_size = pixels_.size() * sizeof(uint16_t);
+        descriptor_.data = reinterpret_cast<const uint8_t*>(pixels_.data());
+    }
+    ~PreviewImage() override { ++released_; }
+    const lv_img_dsc_t* image_dsc() const override { return &descriptor_; }
+
+private:
+    int& released_;
+    std::vector<uint16_t> pixels_;
+    lv_img_dsc_t descriptor_{};
+};
 std::vector<uint8_t> Read(const char* path) {
     std::ifstream stream(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
@@ -70,10 +90,12 @@ int main(int argc, char** argv) {
         page_name.resize(page_name.size() - std::string("-after-standby").size());
     rma_demo::Page selected;
     const bool standby = page_name == "standby";
-    if (!standby && !rma_demo::ParsePage(page_name, selected))
+    const bool permission = page_name.starts_with("permission");
+    if (!standby && !permission && !rma_demo::ParsePage(page_name, selected))
         return 6;
-    if (!standby && model.page != selected)
+    if (!standby && !permission && model.page != selected)
         model.Select(selected);
+    int released = 0;
     rma_demo::UiView view;
     view.Create(lv_screen_active());
     CJsonUniquePtr payload(cJSON_Parse(model.Result().c_str()));
@@ -88,6 +110,24 @@ int main(int argc, char** argv) {
     if (standby)
         view.ShowStandby(false, true, model.language == "en", &font,
                          &font_material_symbols_20_4);
+    if (permission) {
+        view.ShowPermission(&font);
+        view.SetPermissionFrame(std::make_unique<PreviewImage>(released));
+        view.SetPermissionFrame(std::make_unique<PreviewImage>(released));
+        if (released != 1)
+            return 9;
+        if (page_name == "permission-result")
+            view.SetPermissionResult(false);
+        else if (page_name == "permission-unavailable")
+            view.SetPermissionResult(true);
+        else if (page_name == "permission-home") {
+            view.HidePermission();
+            if (released != 2)
+                return 10;
+            model.Select(rma_demo::Page::Overview);
+            view.Show(model, payload.get(), &font);
+        }
+    }
     lv_refr_now(display);
     // The physical panel is opaque RGB565; BMP's unused alpha byte must also be opaque.
     for (size_t i = 3; i < pixels.size(); i += 4)

@@ -82,6 +82,9 @@ public:
     }
     virtual void LoadAssets() {}
     virtual void SetPreviewImage(std::unique_ptr<LvglImage> image);
+    // Board-specific local flow before the first cloud conversation starts.
+    virtual bool StartPermissionFlow() { return false; }
+    virtual bool IsPermissionFlowActive() const { return false; }
     virtual bool SetTextFont(std::shared_ptr<LvglFont> text_font) {
         (void)text_font;
         return false;

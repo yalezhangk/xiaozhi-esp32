@@ -21,3 +21,4 @@ mmap_generate_*.h
 .venv
 .tmp
 log.*
+output/*

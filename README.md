@@ -6,6 +6,8 @@
 
 > 当前代码和文档仍处于开发、联调和验收阶段。RMA 数据包中的历史数据和场景数据用于演示与软件测试，不应直接视为客户现场的真实测量数据。烧录成功或主机测试通过，也不等同于整机、音频、LCD、TF 卡和云端语音链路已经完成现场验收。
 
+本地摄像头权限展示的复用范围、语音资源映射、构建与验收步骤见 [RMA_PERMISSION_FLOW.md](docs/rma_demo/RMA_PERMISSION_FLOW.md)。
+
 ## 项目能力概览
 
 - 基于 XiaoZhi 的唤醒词、录音、ASR、LLM、TTS 和 WebSocket/MQTT 通信链路。

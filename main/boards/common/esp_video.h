@@ -3,6 +3,7 @@
 
 #include <lvgl.h>
 #include <memory>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -12,6 +13,7 @@
 #include "camera.h"
 #include "esp_video_init.h"
 #include "jpg/image_to_jpeg.h"
+#include "lvgl_image.h"
 
 struct JpegChunk {
     uint8_t* data;
@@ -34,6 +36,9 @@ private:
 #endif  // CONFIG_XIAOZHI_ENABLE_ROTATE_CAMERA_IMAGE
     int video_fd_ = -1;
     bool streaming_on_ = false;
+    bool preview_enabled_ = true;
+    bool preview_info_logged_ = false;
+    std::mutex capture_mutex_;
     struct MmapBuffer {
         void* start = nullptr;
         size_t length = 0;
@@ -44,11 +49,13 @@ private:
     std::thread encoder_thread_;
 
 public:
-    EspVideo(const esp_video_init_config_t& config);
+    EspVideo(const esp_video_init_config_t& config, bool preview_enabled = true);
     ~EspVideo() override;
 
     virtual void SetExplainUrl(const std::string& url, const std::string& token);
     virtual bool Capture();
+    // Local-only preview; never updates the photo used by Explain().
+    std::unique_ptr<LvglAllocatedImage> CapturePreviewFrame();
     // 翻转控制函数
     virtual bool SetHMirror(bool enabled) override;
     virtual bool SetVFlip(bool enabled) override;

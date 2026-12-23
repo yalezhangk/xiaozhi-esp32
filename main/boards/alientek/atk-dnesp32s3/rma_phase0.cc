@@ -1,18 +1,53 @@
 #include "rma_phase0.h"
 
+#include <esp_heap_caps.h>
 #include <esp_log.h>
 #include <cstring>
+#include <new>
+#include <string_view>
 #include "application.h"
 #include "board.h"
+#include "esp_video.h"
 #include "lvgl_font.h"
 #include "lvgl_theme.h"
 
+extern const char permission_checking_start[] asm("_binary_permission_checking_ogg_start");
+extern const char permission_checking_end[] asm("_binary_permission_checking_ogg_end");
+extern const char permission_unregistered_start[] asm("_binary_permission_unregistered_ogg_start");
+extern const char permission_unregistered_end[] asm("_binary_permission_unregistered_ogg_end");
+
+namespace {
+constexpr int64_t kPermissionResultUs = 7000000;
+constexpr int64_t kPermissionTotalUs = 15000000;
+// RMA Ogg granule duration is 4.5185 s; PlaySound emits 76 complete 60 ms packets.
+constexpr int64_t kSecondClipDurationUs = 4560000;
+constexpr int kPreviewFramePeriodMs = 100;
+struct PermissionAudioContext {
+    RmaPhase0Display* display;
+    bool result;
+    uint32_t generation;
+};
+}  // namespace
+
 RmaPhase0Display::~RmaPhase0Display() {
+    *permission_alive_ = false;
+    permission_active_ = false;
+    preview_stop_ = true;
+    ++permission_generation_;
     if (state_listener_id_ >= 0)
         Application::GetInstance().RemoveDeviceStateListener(state_listener_id_);
     CancelBusinessTimer();
     if (business_timer_)
         esp_timer_delete(business_timer_);
+    if (permission_timer_) {
+        esp_timer_stop(permission_timer_);
+        esp_timer_delete(permission_timer_);
+    }
+    // Board displays live for the firmware lifetime; synchronize teardown for owned tasks.
+    if (audio_task_running_)
+        Application::GetInstance().GetAudioService().ResetDecoder();
+    while (preview_running_ || audio_task_running_)
+        vTaskDelay(pdMS_TO_TICKS(10));
 }
 
 bool RmaPhase0Display::BusinessAllowed() const {
@@ -97,6 +132,25 @@ void RmaPhase0Display::SetupUI() {
     business_timer.name = "rma_business";
     if (esp_timer_create(&business_timer, &business_timer_) != ESP_OK)
         ESP_LOGE("RmaUI", "Business page timer unavailable");
+    esp_timer_create_args_t permission_timer{};
+    permission_timer.callback = [](void* context) {
+        auto* display = static_cast<RmaPhase0Display*>(context);
+        if (display->permission_tick_pending_.exchange(true))
+            return;
+        const auto generation = display->permission_generation_.load();
+        Application::GetInstance().Schedule(
+            [display, generation, alive = display->permission_alive_]() {
+                if (!*alive)
+                    return;
+                display->permission_tick_pending_ = false;
+                if (display->permission_active_ && generation == display->permission_generation_)
+                    display->PermissionTick();
+            });
+    };
+    permission_timer.arg = this;
+    permission_timer.name = "rma_permission";
+    if (esp_timer_create(&permission_timer, &permission_timer_) != ESP_OK)
+        ESP_LOGE("RMA_PERMISSION", "Permission timer unavailable");
     state_listener_id_ = Application::GetInstance().AddDeviceStateListener(
         [this](DeviceState, DeviceState state) {
             if (state == kDeviceStateIdle || state == kDeviceStateListening)
@@ -106,6 +160,10 @@ void RmaPhase0Display::SetupUI() {
 }
 
 void RmaPhase0Display::HandleVoiceState(DeviceState state) {
+    if (permission_active_)
+        return;
+    if (permission_home_pending_ && state == kDeviceStateIdle)
+        return;
     if (state == kDeviceStateIdle && voice_session_active_) {
         ESP_LOGI("RmaUI", "Voice session ended");
         voice_session_active_ = false;
@@ -119,13 +177,21 @@ void RmaPhase0Display::HandleVoiceState(DeviceState state) {
             ShowStandby(false);
     } else if (state == kDeviceStateListening && !voice_session_active_) {
         voice_session_active_ = true;
-        manual_navigation_ = false;
+        if (!permission_home_pending_)
+            manual_navigation_ = false;
         ESP_LOGI("RmaUI", "Voice session started");
-        ShowStandby(true);
+        if (permission_home_pending_) {
+            permission_home_pending_ = false;
+            ESP_LOGI("RMA_PERMISSION", "Normal listening restored");
+        } else {
+            ShowStandby(true);
+        }
     }
 }
 
 void RmaPhase0Display::SetStatus(const char* status) {
+    if (permission_active_)
+        return;
     const auto state = Application::GetInstance().GetDeviceState();
     if (!BusinessAllowed())
         SpiLcdDisplay::SetStatus(status);
@@ -169,6 +235,8 @@ void RmaPhase0Display::ShowListeningReadyHint() {
 }
 
 void RmaPhase0Display::ShowNotification(const char* notification, int duration_ms) {
+    if (permission_active_)
+        return;
     SpiLcdDisplay::ShowNotification(notification, duration_ms);
     notification_until_us_ = esp_timer_get_time() + static_cast<int64_t>(duration_ms) * 1000;
     DisplayLockGuard lock(this);
@@ -191,8 +259,8 @@ void RmaPhase0Display::UpdateStatusBar(bool update_all) {
                        current_theme_->GetTextFont()->font(),
                        state == kDeviceStateListening &&
                            esp_timer_get_time() < listening_hint_until_us_);
-    if (state == kDeviceStateIdle && !manual_navigation_ && !model_.loading &&
-        business_deadline_us_.load() == 0)
+    if (!permission_active_ && state == kDeviceStateIdle && !manual_navigation_ &&
+        !model_.loading && business_deadline_us_.load() == 0)
         view_.ShowStandby(false, Application::GetInstance().IsVoiceServiceConnected(),
                           model_.language == "en",
                           current_theme_->GetTextFont()->font(),
@@ -214,11 +282,20 @@ void RmaPhase0Display::SetTheme(Theme* theme) {
         if (lock)
             view_.UpdateStandbyFonts(current_theme_->GetTextFont()->font(),
                                      static_cast<LvglTheme*>(current_theme_)->icon_font()->font());
+        if (lock && permission_active_) {
+            view_.ShowPermission(current_theme_->GetTextFont()->font());
+            if (permission_result_shown_)
+                view_.SetPermissionResult(camera_unavailable_);
+            else if (camera_unavailable_)
+                view_.SetPermissionCameraUnavailable();
+        }
     }
     UpdateStatusBar(true);
 }
 
 void RmaPhase0Display::SetChatMessage(const char* role, const char* content) {
+    if (permission_active_)
+        return;
     if (runtime_ && role && content) {
         if (std::strcmp(role, "user") == 0 && content[0])
             manual_navigation_ = false;
@@ -251,6 +328,8 @@ void RmaPhase0Display::SetChatMessage(const char* role, const char* content) {
 }
 
 void RmaPhase0Display::Draw() {
+    if (permission_active_)
+        return;
     CJsonUniquePtr result(cJSON_Parse(model_.Result().c_str()));
     DisplayLockGuard lock(this);
     if (!lock)
@@ -263,6 +342,8 @@ void RmaPhase0Display::Draw() {
 
 void RmaPhase0Display::Render(const std::string& result, const std::string& language,
                               bool business_query) {
+    if (permission_active_)
+        return;
     CJsonUniquePtr parsed(cJSON_Parse(result.c_str()));
     const bool awaiting_voice_result = model_.loading && !voice_session_active_;
     const bool business_result = business_query && rma_demo::Text(parsed.get(), "status") == "ok" &&
@@ -287,7 +368,7 @@ void RmaPhase0Display::Render(const std::string& result, const std::string& lang
 }
 
 void RmaPhase0Display::Open(rma_demo::Page page) {
-    if (!runtime_)
+    if (!runtime_ || permission_active_)
         return;
     CancelBusinessTimer();
     manual_navigation_ = true;
@@ -306,7 +387,7 @@ void RmaPhase0Display::Home() { Open(rma_demo::Page::Overview); }
 
 void RmaPhase0Display::ShowStandby(bool listening) {
     DisplayLockGuard lock(this);
-    if (!lock || !view_.Created())
+    if (!lock || !view_.Created() || permission_active_ || permission_home_pending_)
         return;
     view_.ShowStandby(listening, Application::GetInstance().IsVoiceServiceConnected(),
                       model_.language == "en",
@@ -334,4 +415,247 @@ void RmaPhase0Display::RestartBusinessTimer() {
         ESP_LOGI("RmaUI", "Business page timer %s: 30000ms", active ? "restarted" : "started");
     else
         business_deadline_us_ = 0;
+}
+
+bool RmaPhase0Display::StartPermissionFlow() {
+    if (permission_active_)
+        return true;
+    if (!permission_timer_ || !view_.Created())
+        return false;
+
+    CancelBusinessTimer();
+    if (runtime_)
+        runtime_->EndSession();
+    permission_generation_++;
+    permission_active_ = true;
+    permission_home_pending_ = false;
+    permission_result_shown_ = false;
+    permission_exit_started_ = false;
+    first_audio_started_ = false;
+    first_audio_queued_ = false;
+    second_audio_queued_ = false;
+    first_audio_done_ = false;
+    second_audio_done_ = false;
+    second_audio_started_ = false;
+    camera_unavailable_ = false;
+    preview_stop_ = false;
+    permission_started_us_ = esp_timer_get_time();
+    {
+        DisplayLockGuard lock(this);
+        if (lock)
+            view_.ShowPermission(current_theme_->GetTextFont()->font());
+    }
+    ESP_LOGI("RMA_PERMISSION", "Permission page shown at %lld us, heap=%u, psram=%u, tasks=%u",
+             static_cast<long long>(permission_started_us_),
+             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
+             static_cast<unsigned>(uxTaskGetNumberOfTasks()));
+    if (esp_timer_start_periodic(permission_timer_, kPreviewFramePeriodMs * 1000) != ESP_OK) {
+        permission_active_ = false;
+        DisplayLockGuard lock(this);
+        if (lock)
+            view_.HidePermission();
+        return false;
+    }
+
+    preview_running_ = true;
+    if (xTaskCreate(PreviewTask, "RMA_CAM_PREVIEW", 6144, this, 4, nullptr) != pdPASS) {
+        preview_running_ = false;
+        CameraUnavailable();
+        ESP_LOGE("RMA_CAMERA_PREVIEW", "Failed to create preview task");
+    }
+    Application::GetInstance().Schedule(
+        [this, generation = permission_generation_.load(), alive = permission_alive_]() {
+            if (*alive && permission_active_ && generation == permission_generation_)
+                PermissionTick();
+        });
+    return true;
+}
+
+void RmaPhase0Display::SetPermissionFrame(std::unique_ptr<LvglImage> image) {
+    if (!permission_active_ || preview_stop_ || !image)
+        return;
+    DisplayLockGuard lock(this);
+    if (lock && permission_active_ && !preview_stop_)
+        view_.SetPermissionFrame(std::move(image));
+}
+
+void RmaPhase0Display::CameraUnavailable() {
+    camera_unavailable_ = true;
+    if (!permission_active_)
+        return;
+    DisplayLockGuard lock(this);
+    if (lock) {
+        if (permission_result_shown_)
+            view_.SetPermissionResult(true);
+        else
+            view_.SetPermissionCameraUnavailable();
+    }
+}
+
+void RmaPhase0Display::PreviewTask(void* context) {
+    auto* display = static_cast<RmaPhase0Display*>(context);
+    auto* camera = static_cast<EspVideo*>(Board::GetInstance().GetCamera());
+    uint32_t frames = 0;
+    int failures = 0;
+    TickType_t next_frame = xTaskGetTickCount();
+    if (!camera)
+        display->CameraUnavailable();
+    while (camera && !display->preview_stop_) {
+        auto image = camera->CapturePreviewFrame();
+        if (image) {
+            display->SetPermissionFrame(std::move(image));
+            if (frames++ == 0)
+                ESP_LOGI("RMA_CAMERA_PREVIEW", "First real frame displayed");
+            failures = 0;
+        } else if (++failures >= 25) {
+            ESP_LOGE("RMA_CAMERA_PREVIEW", "Camera preview unavailable after %d attempts",
+                     failures);
+            display->CameraUnavailable();
+            break;
+        }
+        vTaskDelayUntil(&next_frame, pdMS_TO_TICKS(kPreviewFramePeriodMs));
+    }
+    const int64_t elapsed_us = esp_timer_get_time() - display->permission_started_us_;
+    ESP_LOGI("RMA_CAMERA_PREVIEW", "Task exit: frames=%lu, fps=%.1f, elapsed=%lld ms, psram=%u",
+             static_cast<unsigned long>(frames),
+             elapsed_us > 0 ? frames * 1000000.0 / elapsed_us : 0.0,
+             static_cast<long long>(elapsed_us / 1000),
+             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
+    Application::GetInstance().Schedule([display, alive = display->permission_alive_,
+                                         generation = display->permission_generation_.load()]() {
+        if (*alive && generation == display->permission_generation_ &&
+            display->permission_active_ && display->permission_exit_started_)
+            display->FinishPermissionFlow();
+    });
+    display->preview_running_ = false;
+    vTaskDelete(nullptr);
+}
+
+void RmaPhase0Display::StartPermissionAudio(bool result) {
+    auto* context =
+        new (std::nothrow) PermissionAudioContext{this, result, permission_generation_.load()};
+    if (!context) {
+        ESP_LOGE("RMA_PERMISSION_AUDIO", "Audio task allocation failed");
+        return;
+    }
+    audio_task_running_ = true;
+    if (xTaskCreate(PermissionAudioTask, "RMA_PERMISSION_AUDIO", 6144, context, 4, nullptr) !=
+        pdPASS) {
+        audio_task_running_ = false;
+        delete context;
+        ESP_LOGE("RMA_PERMISSION_AUDIO", "Audio task creation failed");
+    }
+}
+
+void RmaPhase0Display::PermissionAudioTask(void* argument) {
+    auto* context = static_cast<PermissionAudioContext*>(argument);
+    auto* display = context->display;
+    const bool result = context->result;
+    const auto generation = context->generation;
+    delete context;
+    const char* start = result ? permission_unregistered_start : permission_checking_start;
+    const char* end = result ? permission_unregistered_end : permission_checking_end;
+    Application::GetInstance().PlaySound(std::string_view(start, end - start));
+    if (result)
+        display->second_audio_queued_ = true;
+    else
+        display->first_audio_queued_ = true;
+    ESP_LOGI("RMA_PERMISSION_AUDIO", "%s local clip queued", result ? "Second" : "First");
+    Application::GetInstance().Schedule(
+        [display, generation, alive = display->permission_alive_]() {
+            if (*alive && generation == display->permission_generation_ &&
+                display->permission_active_ && display->permission_exit_started_)
+                display->FinishPermissionFlow();
+        });
+    display->audio_task_running_ = false;
+    vTaskDelete(nullptr);
+}
+
+void RmaPhase0Display::PermissionTick() {
+    if (permission_exit_started_) {
+        FinishPermissionFlow();
+        return;
+    }
+    const int64_t elapsed = esp_timer_get_time() - permission_started_us_;
+    auto& audio = Application::GetInstance().GetAudioService();
+    if (!first_audio_started_) {
+        first_audio_started_ = true;
+        ESP_LOGI("RMA_PERMISSION_AUDIO", "First local clip start at %lld ms",
+                 static_cast<long long>(elapsed / 1000));
+        StartPermissionAudio(false);
+    }
+    if (first_audio_queued_ && !first_audio_done_ && elapsed < kPermissionResultUs &&
+        audio.IsPlaybackIdle()) {
+        first_audio_done_ = true;
+        ESP_LOGI("RMA_PERMISSION_AUDIO", "First local clip drained at %lld ms",
+                 static_cast<long long>(elapsed / 1000));
+    }
+    if (!permission_result_shown_ && elapsed >= kPermissionResultUs) {
+        permission_result_shown_ = true;
+        {
+            DisplayLockGuard lock(this);
+            if (lock)
+                view_.SetPermissionResult(camera_unavailable_);
+        }
+        ESP_LOGI("RMA_PERMISSION", "Result stage at %lld ms, camera_unavailable=%d",
+                 static_cast<long long>(elapsed / 1000), camera_unavailable_.load());
+    }
+    if (permission_result_shown_ && !second_audio_started_ && !camera_unavailable_ &&
+        first_audio_queued_ && !audio_task_running_ && audio.IsPlaybackIdle() &&
+        elapsed < kPermissionTotalUs - kSecondClipDurationUs) {
+        second_audio_started_ = true;
+        ESP_LOGI("RMA_PERMISSION_AUDIO", "Second local clip start at %lld ms",
+                 static_cast<long long>(elapsed / 1000));
+        StartPermissionAudio(true);
+    }
+    if (second_audio_queued_ && !second_audio_done_ && elapsed < kPermissionTotalUs &&
+        audio.IsPlaybackIdle()) {
+        second_audio_done_ = true;
+        ESP_LOGI("RMA_PERMISSION_AUDIO", "Second local clip drained at %lld ms",
+                 static_cast<long long>(elapsed / 1000));
+    }
+    if (!permission_exit_started_ && elapsed >= kPermissionTotalUs) {
+        if (!camera_unavailable_ && !second_audio_started_)
+            ESP_LOGW("RMA_PERMISSION_AUDIO",
+                     "Second clip skipped: first clip did not drain in time");
+        permission_exit_started_ = true;
+        preview_stop_ = true;
+        if (!audio.IsPlaybackIdle())
+            audio.ResetDecoder();
+        ESP_LOGI("RMA_PERMISSION", "15-second flow ended at %lld ms",
+                 static_cast<long long>(elapsed / 1000));
+        if (!preview_running_ && !audio_task_running_)
+            FinishPermissionFlow();
+    }
+}
+
+void RmaPhase0Display::FinishPermissionFlow() {
+    if (!permission_active_ || !permission_exit_started_ || preview_running_ || audio_task_running_)
+        return;
+    auto& audio = Application::GetInstance().GetAudioService();
+    if (!audio.IsPlaybackIdle()) {
+        audio.ResetDecoder();
+        return;
+    }
+    esp_timer_stop(permission_timer_);
+    {
+        DisplayLockGuard lock(this);
+        if (lock)
+            view_.HidePermission();
+    }
+    ESP_LOGI("RMA_CAMERA_PREVIEW", "Frame buffer released, heap=%u, psram=%u, tasks=%u",
+             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
+             static_cast<unsigned>(uxTaskGetNumberOfTasks()));
+    permission_active_ = false;
+    permission_home_pending_ = true;
+    Home();
+    ESP_LOGI("RMA_PERMISSION", "RMA home shown, restoring voice session");
+    const auto state = Application::GetInstance().GetDeviceState();
+    if (state == kDeviceStateConnecting || state == kDeviceStateListening ||
+        state == kDeviceStateSpeaking)
+        Application::GetInstance().SetDeviceState(kDeviceStateIdle);
+    audio.EnableWakeWordDetection(true);
+    Application::GetInstance().ToggleChatState();
 }

@@ -4,6 +4,7 @@
 #include <array>
 #include <vector>
 #include "device_state.h"
+#include "lvgl_image.h"
 #include "rma_ui_model.h"
 
 namespace rma_demo {
@@ -18,6 +19,11 @@ public:
                      const lv_font_t* icon_font);
     void UpdateStandbyFonts(const lv_font_t* text_font, const lv_font_t* icon_font);
     void HideStandby();
+    void ShowPermission(const lv_font_t* text_font);
+    void SetPermissionResult(bool camera_unavailable);
+    void SetPermissionCameraUnavailable();
+    void SetPermissionFrame(std::unique_ptr<LvglImage> image);
+    void HidePermission();
     void UpdateHeader(DeviceState state, bool thinking, const char* network_icon,
                       const lv_font_t* icon_font, const lv_font_t* text_font,
                       bool listening_ready_hint = false);
@@ -49,6 +55,10 @@ private:
     void Row(int row, const std::string& name, const std::string& value, uint32_t color = 0xF4F7F6);
     lv_obj_t* root_ = nullptr;
     lv_obj_t* standby_ = nullptr;
+    lv_obj_t* permission_ = nullptr;
+    lv_obj_t* permission_image_object_ = nullptr;
+    lv_obj_t* permission_status_ = nullptr;
+    std::unique_ptr<LvglImage> permission_image_;
     lv_obj_t* standby_status_ = nullptr;
     lv_obj_t* standby_hint_ = nullptr;
     lv_obj_t* standby_title_ = nullptr;

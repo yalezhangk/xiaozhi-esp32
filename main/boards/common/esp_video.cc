@@ -6,13 +6,16 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/param.h>
+#include <sys/time.h>
 #include <unistd.h>
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
 #include "esp_imgfx_color_convert.h"
 #include "esp_video_device.h"
 #include "esp_video_init.h"
+#include "esp_video_ioctl.h"
 #include "linux/videodev2.h"
 
 #include "board.h"
@@ -107,7 +110,8 @@ static void log_available_video_devices() {
 #define CAM_PRINT_FOURCC(pixelformat) (void)0;
 #endif  // CONFIG_XIAOZHI_ENABLE_CAMERA_DEBUG_MODE
 
-EspVideo::EspVideo(const esp_video_init_config_t& config) {
+EspVideo::EspVideo(const esp_video_init_config_t& config, bool preview_enabled)
+    : preview_enabled_(preview_enabled) {
     if (esp_video_init(&config) != ESP_OK) {
         ESP_LOGE(TAG, "esp_video_init failed");
         return;
@@ -412,6 +416,7 @@ void EspVideo::SetExplainUrl(const std::string& url, const std::string& token) {
 }
 
 bool EspVideo::Capture() {
+    std::lock_guard<std::mutex> capture_lock(capture_mutex_);
     if (encoder_thread_.joinable()) {
         encoder_thread_.join();
     }
@@ -775,7 +780,7 @@ bool EspVideo::Capture() {
 
     // 显示预览图片
     auto display = Board::GetInstance().GetDisplay();
-    if (display != nullptr) {
+    if (display != nullptr && preview_enabled_) {
         if (!frame_.data) {
             ESP_LOGE(TAG, "frame.data is null");
             return false;
@@ -891,6 +896,90 @@ bool EspVideo::Capture() {
         display->SetPreviewImage(std::move(image));
     }
     return true;
+}
+
+std::unique_ptr<LvglAllocatedImage> EspVideo::CapturePreviewFrame() {
+    std::lock_guard<std::mutex> capture_lock(capture_mutex_);
+    if (!streaming_on_ || video_fd_ < 0 || frame_.width == 0 || frame_.height == 0) {
+        return nullptr;
+    }
+    timeval previous_timeout = {};
+    timeval preview_timeout = {.tv_sec = 0, .tv_usec = 100000};
+    if (ioctl(video_fd_, VIDIOC_G_DQBUF_TIMEOUT, &previous_timeout) != 0 ||
+        ioctl(video_fd_, VIDIOC_S_DQBUF_TIMEOUT, &preview_timeout) != 0) {
+        return nullptr;
+    }
+
+    v4l2_buffer frame = {};
+    frame.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    frame.memory = V4L2_MEMORY_MMAP;
+    const int dequeue_result = ioctl(video_fd_, VIDIOC_DQBUF, &frame);
+    ioctl(video_fd_, VIDIOC_S_DQBUF_TIMEOUT, &previous_timeout);
+    if (dequeue_result != 0) {
+        return nullptr;
+    }
+    if (!preview_info_logged_) {
+        preview_info_logged_ = true;
+        ESP_LOGI(TAG, "Local preview source: %ux%u, format=0x%08lx, bytes=%lu",
+                 static_cast<unsigned>(frame_.width), static_cast<unsigned>(frame_.height),
+                 static_cast<unsigned long>(sensor_format_),
+                 static_cast<unsigned long>(frame.bytesused));
+    }
+
+    constexpr int kWidth = 224;
+    constexpr int kHeight = 168;
+    constexpr size_t kBytes = kWidth * kHeight * sizeof(uint16_t);
+    auto* pixels =
+        static_cast<uint16_t*>(heap_caps_malloc(kBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    const int source_width = frame_.width;
+    const int source_height = frame_.height;
+    const bool supported =
+        sensor_format_ == V4L2_PIX_FMT_YUYV || sensor_format_ == V4L2_PIX_FMT_UYVY ||
+        sensor_format_ == V4L2_PIX_FMT_YUV422P || sensor_format_ == V4L2_PIX_FMT_RGB565 ||
+        sensor_format_ == V4L2_PIX_FMT_RGB565X;
+    if (pixels && supported && frame.index < mmap_buffers_.size() &&
+        frame.bytesused >= static_cast<size_t>(source_width * source_height * 2)) {
+        const auto* source = static_cast<const uint8_t*>(mmap_buffers_[frame.index].start);
+        for (int y = 0; y < kHeight; ++y) {
+            const int sy = source_height - 1 - y * source_height / kHeight;
+            for (int x = 0; x < kWidth; ++x) {
+                const int sx = source_width - 1 - x * source_width / kWidth;
+                const int offset = (sy * source_width + sx) * 2;
+                uint16_t color;
+                if (sensor_format_ == V4L2_PIX_FMT_RGB565 ||
+                    sensor_format_ == V4L2_PIX_FMT_RGB565X) {
+                    color = static_cast<uint16_t>(source[offset] | (source[offset + 1] << 8));
+                    if (sensor_format_ == V4L2_PIX_FMT_RGB565X) {
+                        color = static_cast<uint16_t>((color >> 8) | (color << 8));
+                    }
+                } else {
+                    const int pair = (sy * source_width + (sx & ~1)) * 2;
+                    const bool uyvy = sensor_format_ == V4L2_PIX_FMT_UYVY;
+                    const int yy = source[pair + (uyvy ? (sx & 1 ? 3 : 1) : (sx & 1 ? 2 : 0))];
+                    const int u = source[pair + (uyvy ? 0 : 1)] - 128;
+                    const int v = source[pair + (uyvy ? 2 : 3)] - 128;
+                    const int c = yy - 16;
+                    const auto clamp = [](int value) { return std::min(255, std::max(0, value)); };
+                    const int r = clamp((298 * c + 409 * v + 128) >> 8);
+                    const int g = clamp((298 * c - 100 * u - 208 * v + 128) >> 8);
+                    const int b = clamp((298 * c + 516 * u + 128) >> 8);
+                    color = static_cast<uint16_t>(((r & 0xf8) << 8) | ((g & 0xfc) << 3) | (b >> 3));
+                }
+                pixels[y * kWidth + x] = color;
+            }
+        }
+    } else if (pixels) {
+        heap_caps_free(pixels);
+        pixels = nullptr;
+    }
+    if (ioctl(video_fd_, VIDIOC_QBUF, &frame) != 0) {
+        ESP_LOGE(TAG, "Preview VIDIOC_QBUF failed: errno=%d", errno);
+    }
+    if (!pixels) {
+        return nullptr;
+    }
+    return std::make_unique<LvglAllocatedImage>(pixels, kBytes, kWidth, kHeight,
+                                                kWidth * sizeof(uint16_t), LV_COLOR_FORMAT_RGB565);
 }
 
 bool EspVideo::SetHMirror(bool enabled) {
