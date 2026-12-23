@@ -29,7 +29,7 @@
 - 显示：ST7789，320×240
 - 音频编解码器：ES8388
 - 存储：通过 SPI 连接 TF 卡，挂载点为 `/sdcard`
-- 摄像头：OV2640 DVP（由当前板型配置启用）
+- 摄像头：OV5640 DVP（以当前板型 `config.json` 为准）
 - 调试串口：以下示例使用 `COM11`，实际端口以 Windows 设备管理器或系统枚举结果为准
 
 PIX 板端源码主要包括：
@@ -43,6 +43,7 @@ main/boards/alientek/atk-dnesp32s3/
 ├── pix_ui_model.*         # 页面、语言和查询结果模型
 ├── pix_language.*         # 中英文显示文本
 ├── pix_phase0.*           # 板型初始化、TF 挂载、LCD 与 PIX UI 生命周期
+├── permission_audio/       # 本地权限展示语音，随固件嵌入
 └── pix_generated/         # 由工具生成的 schema/备用数据头文件
 ```
 
@@ -50,6 +51,7 @@ main/boards/alientek/atk-dnesp32s3/
 
 - ESP-IDF 最低版本：`v6.0.1`
 - 推荐使用 ESP-IDF `release/v6.1` 分支
+- 本机 PIX 联调环境固定使用 `C:/esp/v6.1/esp-idf` 的 ESP-IDF `v6.1.0`，构建前以 `tools/cmake/version.cmake` 核对补丁版本。
 - 不支持 ESP-IDF 5.x
 - Windows、Linux 均可开发；Windows 下请特别确认 USB 串口驱动、Python 虚拟环境和 ESP-IDF 环境变量。
 
@@ -98,7 +100,8 @@ PIX 演示使用“你好百应”唤醒词。`--language zh-CN` 只设置固件
 
 ## 烧录固件
 
-1. 将目标板通过 USB 连接电脑，确认实际串口，例如 `COM11`。
+1. 将 PIX 直接接到电脑 USB 口，确认实际串口，例如 `COM11`。换口后请重新确认串口号。
+   PIX 与 RMA 同接一个 USB 集线器时，现场曾在首次唤醒期间出现两板同时重启、两个 CH340 同时重新枚举。遇到黑屏时，先将 PIX 单独直连，保留原固件复测首次唤醒，检查 15 秒预览、首页、语音和 BOOT 翻页。
 2. 确保已经完成一次成功编译。
 3. 在上文已导出 ESP-IDF 环境的同一个 PowerShell 终端执行：
 
@@ -134,12 +137,23 @@ New-Item -ItemType Directory -Force .tmp | Out-Null
 - `PixPhase0`：LCD、TF 卡挂载及 PIX 页面生命周期
 - `PixData`：数据包校验、MCP 查询、耗时、内存和栈余量
 - `PixUI`：当前页面、语言、语音会话和页面定时器
+- `PIX_PERMISSION`、`PIX_CAMERA_PREVIEW`、`PIX_PERMISSION_AUDIO`：权限展示计时、摄像头帧率/退出、两段本地语音
 - `MCP`：设备侧工具注册、参数校验和 JSON-RPC 错误
 - `Application`：联网、激活、语音会话、TTS 和设备状态
 - `TF mounted at /sdcard`：TF 卡挂载成功
 - `Package ready`：版本化数据包校验成功并可使用
 - `fallback`：TF 数据不可用，当前查询使用 Flash 备用数据
 - `request=... tool=... elapsed_ms=...`：PIX 查询工具、耗时和资源统计
+
+## 首次唤醒权限展示
+
+待唤醒时说“你好，百应”会先进入 15 秒本地权限展示。沿用当前 PIX UI 的 24 像素顶栏。第 0 秒播放 `permission_checking.ogg`，第 7 秒切换固定结果并播放 `permission_unregistered.ogg`，第 15 秒停止预览、释放图像缓冲区并进入 PIX 首页，随后启动正常语音会话。预览只在本机采集和显示，不写 TF/Flash，也不上传照片。会话中用唤醒词打断回复仍沿用原有路径，不会再次进入该页面。
+
+**这是预设交互效果，不执行人脸识别、身份认证或真实权限判定；不得用于设备操作授权、安全闭锁或访问控制。** 摄像头不可用时页面显示故障状态，仍按 15 秒进入首页，且不播报“已识别”的第二段语音。
+
+当前 OV5640 配置为 `800×600`、YUV422、标称 `10 FPS`；本地预览等比例取样为 `208×156` RGB565，并以最多每 100 ms 一帧刷新。实际帧率、色彩和是否能稳定采集以实机日志及 LCD 观察为准。两段原始 OGG 为 Opus、48 kHz、单声道，时长约 5.69 秒、4.52 秒，作为板型专属资源嵌入固件，不依赖 Windows 路径或 TF 卡。固件大小及分区余量须在下一次构建后确认。
+
+实机验收：先观察待唤醒页；唤醒后用手在摄像头前移动，确认画面随之变化，记录第 0、7、15 秒的屏幕与扬声器行为；进首页后直接提问并测试 MCP 页面跳转、30 秒返回首页、连续对话、回复时唤醒打断、语音拍照；结束会话后再次唤醒。重复至少 20 轮，比较每轮 `PIX_PERMISSION` 的 Heap/PSRAM 和 `PIX_CAMERA_PREVIEW` 的退出、帧率日志，并检查无任务与内存持续增长。断网和遮挡/断开摄像头各复测一次，记录实际画面及语音，不以串口文本代替扬声器验收。
 
 ## PIX TF 数据包
 

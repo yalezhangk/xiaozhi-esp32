@@ -25,6 +25,9 @@ public:
     void SetTheme(Theme* theme) override;
     void Navigate(int direction);
     void Home();
+    bool StartPermissionFlow() override;
+    bool IsPermissionFlowActive() const override { return permission_active_.load(); }
+    void SetPermissionFrame(std::unique_ptr<LvglImage> image);
 
 private:
     void CancelBusinessTimer();
@@ -34,11 +37,35 @@ private:
     void Open(pix_demo::Page page);
     void Draw();
     void Render(const std::string& result, const std::string& language, bool business_query);
+    void PermissionTick();
+    void FinishPermissionFlow();
+    void CameraUnavailable();
+    static void PreviewTask(void* context);
+    void StartPermissionAudio(bool result);
+    static void PermissionAudioTask(void* context);
     bool BusinessAllowed() const;
     std::unique_ptr<pix_demo::Runtime> runtime_;
     pix_demo::UiModel model_;
     pix_demo::UiView view_;
     esp_timer_handle_t business_timer_ = nullptr;
+    esp_timer_handle_t permission_timer_ = nullptr;
+    std::atomic<bool> permission_active_{false};
+    std::atomic<bool> permission_tick_pending_{false};
+    std::atomic<bool> preview_stop_{false};
+    std::atomic<bool> preview_running_{false};
+    std::atomic<bool> audio_task_running_{false};
+    std::atomic<bool> first_audio_queued_{false};
+    std::atomic<bool> second_audio_queued_{false};
+    std::atomic<bool> camera_unavailable_{false};
+    std::atomic<uint32_t> permission_generation_{0};
+    int64_t permission_started_us_ = 0;
+    std::atomic<bool> permission_result_shown_{false};
+    bool permission_exit_started_ = false;
+    bool first_audio_done_ = false;
+    bool first_audio_started_ = false;
+    bool second_audio_done_ = false;
+    bool second_audio_started_ = false;
+    bool permission_home_pending_ = false;
     int state_listener_id_ = -1;
     std::atomic<uint32_t> business_timer_generation_{0};
     std::atomic<int64_t> business_deadline_us_{0};

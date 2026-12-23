@@ -202,8 +202,10 @@ void Application::Run() {
                 StopNotification();
             }
             SetDeviceState(kDeviceStateIdle);
-            Alert(Lang::Strings::ERROR, last_error_message_.c_str(), "cancel",
-                  Lang::Sounds::OGG_EXCLAMATION);
+            if (!Board::GetInstance().GetDisplay()->IsPermissionFlowActive()) {
+                Alert(Lang::Strings::ERROR, last_error_message_.c_str(), "cancel",
+                      Lang::Sounds::OGG_EXCLAMATION);
+            }
         }
 
         if (bits & MAIN_EVENT_NETWORK_CONNECTED) {
@@ -249,6 +251,9 @@ void Application::Run() {
 
         if (bits & MAIN_EVENT_SEND_AUDIO) {
             while (auto packet = audio_service_.PopPacketFromSendQueue()) {
+                if (Board::GetInstance().GetDisplay()->IsPermissionFlowActive()) {
+                    continue;
+                }
                 if (protocol_ && !protocol_->SendAudio(std::move(packet))) {
                     // Drop the remaining packets. Leaving them in the queue would
                     // stall the Opus codec task (it waits for queue space), which in
@@ -577,7 +582,8 @@ void Application::InitializeProtocol() {
     });
 
     protocol_->OnIncomingAudio([this](std::unique_ptr<AudioStreamPacket> packet) {
-        if (GetDeviceState() == kDeviceStateSpeaking && !wake_word_interrupted_) {
+        if (GetDeviceState() == kDeviceStateSpeaking && !wake_word_interrupted_ &&
+            !Board::GetInstance().GetDisplay()->IsPermissionFlowActive()) {
             audio_service_.PushPacketToDecodeQueue(std::move(packet));
         }
     });
@@ -602,6 +608,9 @@ void Application::InitializeProtocol() {
     });
 
     protocol_->OnIncomingJson([this, display](const cJSON* root) {
+        if (display->IsPermissionFlowActive()) {
+            return;
+        }
         // Parse JSON data
         auto type = cJSON_GetObjectItem(root, "type");
         if (!cJSON_IsString(type)) {
@@ -810,6 +819,8 @@ void Application::StartListening() { xEventGroupSetBits(event_group_, MAIN_EVENT
 void Application::StopListening() { xEventGroupSetBits(event_group_, MAIN_EVENT_STOP_LISTENING); }
 
 void Application::HandleToggleChatEvent() {
+    if (Board::GetInstance().GetDisplay()->IsPermissionFlowActive())
+        return;
     auto state = GetDeviceState();
 
     if (state == kDeviceStateNotifying) {
@@ -852,6 +863,8 @@ void Application::HandleToggleChatEvent() {
 }
 
 void Application::ContinueOpenAudioChannel(ListeningMode mode) {
+    if (Board::GetInstance().GetDisplay()->IsPermissionFlowActive())
+        return;
     // Check state again in case it was changed during scheduling
     if (GetDeviceState() != kDeviceStateConnecting) {
         return;
@@ -874,6 +887,8 @@ void Application::ContinueOpenAudioChannel(ListeningMode mode) {
 }
 
 void Application::HandleStartListeningEvent() {
+    if (Board::GetInstance().GetDisplay()->IsPermissionFlowActive())
+        return;
     auto state = GetDeviceState();
 
     if (state == kDeviceStateNotifying) {
@@ -910,6 +925,8 @@ void Application::HandleStartListeningEvent() {
 }
 
 void Application::HandleStopListeningEvent() {
+    if (Board::GetInstance().GetDisplay()->IsPermissionFlowActive())
+        return;
     auto state = GetDeviceState();
 
     if (state == kDeviceStateNotifying) {
@@ -927,17 +944,34 @@ void Application::HandleStopListeningEvent() {
 }
 
 void Application::HandleWakeWordDetectedEvent() {
-    if (!protocol_) {
-        return;
-    }
-
     auto state = GetDeviceState();
     auto wake_word = audio_service_.GetLastWakeWord();
     ESP_LOGI(TAG, "Wake word detected: %s (state: %d)", wake_word.c_str(), (int)state);
 
+    auto display = Board::GetInstance().GetDisplay();
+    if (display->IsPermissionFlowActive()) {
+        ESP_LOGI("PIX_PERMISSION", "Repeated wake word ignored");
+        return;
+    }
+
     if (state == kDeviceStateIdle) {
+        if (display->StartPermissionFlow()) {
+            ESP_LOGI("PIX_PERMISSION", "First wake: local permission flow started");
+            play_popup_on_listening_ = false;
+            wake_word_interrupted_ = false;
+            audio_service_.EnableVoiceProcessing(false);
+            audio_service_.EnableWakeWordDetection(false);
+            audio_service_.ResetDecoder();
+            while (audio_service_.PopPacketFromSendQueue())
+                ;
+            return;
+        }
+        if (!protocol_)
+            return;
         BeginWakeWordInvoke(wake_word);
     } else if (state == kDeviceStateNotifying) {
+        if (!protocol_)
+            return;
         StopNotification();
         BeginWakeWordInvoke(wake_word);
     } else if (state == kDeviceStateSpeaking) {
@@ -981,6 +1015,8 @@ void Application::BeginWakeWordInvoke(const std::string& wake_word) {
 }
 
 void Application::ContinueWakeWordInvoke(const std::string& wake_word) {
+    if (Board::GetInstance().GetDisplay()->IsPermissionFlowActive())
+        return;
     // Check state again in case it was changed during scheduling
     if (GetDeviceState() != kDeviceStateConnecting) {
         return;
@@ -1028,6 +1064,12 @@ void Application::HandleStateChangedEvent() {
     auto display = board.GetDisplay();
     auto led = board.GetLed();
     led->OnStateChanged();
+
+    if (display->IsPermissionFlowActive()) {
+        audio_service_.EnableVoiceProcessing(false);
+        audio_service_.EnableWakeWordDetection(false);
+        return;
+    }
 
     switch (new_state) {
         case kDeviceStateUnknown:

@@ -1169,6 +1169,9 @@ endif()
 set(MAIN_PRIV_REQUIRES_EXTRA "")
 if(CONFIG_BOARD_TYPE_ATK_DNESP32S3)
     list(APPEND MAIN_PRIV_REQUIRES_EXTRA esp_driver_sdspi)
+    list(APPEND COMMON_SOUNDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/boards/alientek/atk-dnesp32s3/permission_audio/permission_checking.ogg"
+        "${CMAKE_CURRENT_SOURCE_DIR}/boards/alientek/atk-dnesp32s3/permission_audio/permission_unregistered.ogg")
     # Reuse the existing standalone encoder without enabling global LVGL QR widgets.
     list(APPEND SOURCES "${CMAKE_SOURCE_DIR}/managed_components/espressif2022__esp_emote_gfx/src/lib/qrcode/qrcodegen.c")
     list(APPEND INCLUDE_DIRS "${CMAKE_SOURCE_DIR}/managed_components/espressif2022__esp_emote_gfx/src/lib/qrcode")

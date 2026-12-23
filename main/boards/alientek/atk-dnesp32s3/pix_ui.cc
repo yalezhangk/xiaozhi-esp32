@@ -149,6 +149,73 @@ void UiView::Create(lv_obj_t* parent) {
     standby_tagline_ = label("AI 智能运维助手", 45, 176, 230, 0x3DCD58);
     standby_footer_ = label("等待唤醒", 85, 213, 150, 0xA9B9BE);
     lv_obj_add_flag(standby_, LV_OBJ_FLAG_HIDDEN);
+
+    // Local demonstration only; this page never grants device operation authority.
+    permission_ = lv_obj_create(root_);
+    Plain(permission_);
+    lv_obj_set_pos(permission_, 0, 24);
+    lv_obj_set_size(permission_, 320, 216);
+    lv_obj_set_style_bg_color(permission_, lv_color_hex(0x080F13), 0);
+    lv_obj_set_style_bg_opa(permission_, LV_OPA_COVER, 0);
+    auto frame = lv_obj_create(permission_);
+    Plain(frame);
+    lv_obj_set_pos(frame, 46, 2);
+    lv_obj_set_size(frame, 228, 172);
+    lv_obj_set_style_bg_color(frame, lv_color_hex(0x102023), 0);
+    lv_obj_set_style_bg_opa(frame, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(frame, 2, 0);
+    lv_obj_set_style_border_color(frame, lv_color_hex(0x3DCD58), 0);
+    permission_image_object_ = lv_image_create(frame);
+    lv_obj_set_pos(permission_image_object_, 2, 2);
+    lv_obj_add_flag(permission_image_object_, LV_OBJ_FLAG_HIDDEN);
+    permission_status_ = lv_label_create(permission_);
+    lv_obj_set_pos(permission_status_, 8, 180);
+    lv_obj_set_width(permission_status_, 304);
+    lv_label_set_long_mode(permission_status_, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(permission_status_, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_color(permission_status_, lv_color_hex(0x3DCD58), 0);
+    lv_label_set_text(permission_status_, "权限识别中...");
+    lv_obj_add_flag(permission_, LV_OBJ_FLAG_HIDDEN);
+}
+
+void UiView::ShowPermission(const lv_font_t* text_font) {
+    HideStandby();
+    Hide(false);
+    lv_obj_remove_flag(header_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_style_text_font(permission_status_, text_font, 0);
+    lv_obj_set_style_transform_pivot_x(permission_status_, 152, 0);
+    lv_obj_set_style_transform_scale(permission_status_, 220, 0);
+    lv_label_set_text(permission_status_, "权限识别中...");
+    lv_obj_set_style_text_color(permission_status_, lv_color_hex(0x3DCD58), 0);
+    lv_obj_remove_flag(permission_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(permission_);
+}
+
+void UiView::SetPermissionResult(bool camera_unavailable) {
+    lv_label_set_text(permission_status_, camera_unavailable
+                                          ? "摄像头不可用，即将跳转首页！"
+                                          : "已识别，该用户未注册，即将跳转首页！");
+    lv_obj_set_style_text_color(permission_status_, lv_color_hex(0xEFC35A), 0);
+}
+
+void UiView::SetPermissionCameraUnavailable() {
+    lv_label_set_text(permission_status_, "摄像头不可用，正在等待跳转...");
+    lv_obj_set_style_text_color(permission_status_, lv_color_hex(0xEFC35A), 0);
+}
+
+void UiView::SetPermissionFrame(std::unique_ptr<LvglImage> image) {
+    if (!image || !permission_image_object_)
+        return;
+    lv_image_set_src(permission_image_object_, image->image_dsc());
+    permission_image_ = std::move(image);
+    lv_obj_remove_flag(permission_image_object_, LV_OBJ_FLAG_HIDDEN);
+}
+
+void UiView::HidePermission() {
+    lv_obj_add_flag(permission_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(permission_image_object_, LV_OBJ_FLAG_HIDDEN);
+    lv_image_set_src(permission_image_object_, nullptr);
+    permission_image_.reset();
 }
 
 void UiView::ShowStandby(bool listening, bool online, bool english, const lv_font_t* text_font,
