@@ -87,9 +87,8 @@ def inventory() -> dict[str, Any]:
 
 def device_info(config: DemoConfig) -> dict[str, Any]:
     values = {
-        "manufacturer": "Schneider Electric (identity pending approval)",
+        "manufacturer": "Schneider Electric",
         "cabinet_type": "PIX",
-        "serial_number": "DEMO-PIX-AH01",
         "manufactured_on": "2026-01-01",
         "commissioned_on": "2026-06-01",
         "rated_voltage_kv": 12,
@@ -101,7 +100,6 @@ def device_info(config: DemoConfig) -> dict[str, Any]:
         "power_frequency_withstand_kv": 42,
         "lightning_impulse_withstand_kv": 75,
         "ip": "IP4X",
-        "dimensions_mm": None,
     }
     return {
         "device_id": config.device_id,

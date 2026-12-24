@@ -244,6 +244,9 @@ class ContractTests(unittest.TestCase):
     def test_nameplate_matches_confirmed_values(self) -> None:
         info = read_json(DATA / "config/device_info.json")
         fields = info["fields"]
+        self.assertEqual(fields["manufacturer"]["value"], "Schneider Electric")
+        self.assertNotIn("serial_number", fields)
+        self.assertNotIn("dimensions_mm", fields)
         self.assertEqual(fields["cabinet_type"]["value"], "PIX")
         self.assertEqual(fields["power_frequency_withstand_kv"]["value"], 42)
         self.assertEqual(fields["short_time_withstand_ka"]["value"], 25)

@@ -1576,13 +1576,10 @@ void UiView::Business(Page page, const cJSON* data) {
         };
         if (page == Page::Asset) {
             field(0, "柜型", "Cabinet", "cabinet_type");
-            field(1, "编号", "Serial", "serial_number");
             const auto manufacturer = Text(Item(fields, "manufacturer"), "value");
-            Row(2, en_ ? "Manufacturer" : "制造商",
-                manufacturer.substr(0, manufacturer.find(" (")));
-            field(3, "生产日期", "Manufactured", "manufactured_on");
-            field(4, "投运日期", "Commissioned", "commissioned_on");
-            field(5, "外形尺寸", "Dimensions", "dimensions_mm", " mm");
+            Row(1, en_ ? "Manufacturer" : "制造商", manufacturer);
+            field(2, "生产日期", "Manufactured", "manufactured_on");
+            field(3, "投运日期", "Commissioned", "commissioned_on");
         } else if (page == Page::AssetRatings) {
             field(0, "额定电压", "Rated voltage", "rated_voltage_kv", " kV");
             field(1, "额定电流", "Rated current", "rated_current_a", " A");
