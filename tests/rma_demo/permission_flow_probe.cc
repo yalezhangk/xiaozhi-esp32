@@ -85,9 +85,6 @@ struct DisplayLockGuard {
     explicit DisplayLockGuard(T*) {}
     explicit operator bool() const { return true; }
 };
-constexpr int64_t kPermissionResultUs = 7000000;
-constexpr int64_t kPermissionTotalUs = 15000000;
-constexpr int64_t kSecondClipDurationUs = 4560000;
 constexpr int kPreviewFramePeriodMs = 100;
 struct RmaPhase0Display {
     std::unique_ptr<Runtime> runtime_ = std::make_unique<Runtime>();
@@ -96,6 +93,7 @@ struct RmaPhase0Display {
     Theme theme_;
     Theme* current_theme_ = &theme_;
     int first_starts = 0, second_starts = 0, homes = 0, standby = 0;
+    bool first_audio_available = true, second_audio_available = true;
     // FIELDS
     bool StartPermissionFlow();
     void PermissionTick();
@@ -109,9 +107,12 @@ struct RmaPhase0Display {
     void ShowStandby(bool) { ++standby; }
     void CameraUnavailable() { camera_unavailable_ = true; }
     static void PreviewTask(void*) {}
-    void StartPermissionAudio(bool result) {
+    bool StartPermissionAudio(bool result) {
         result ? ++second_starts : ++first_starts;
+        if (!(result ? second_audio_available : first_audio_available))
+            return false;
         audio_task_running_ = true;
+        return true;
     }
 };
 // METHODS
@@ -160,24 +161,30 @@ int main() {
         d.PermissionTick();
         assert(d.first_starts == 1 && d.second_starts == 0);
         queued(d, false);
-        now_us = 7000000;
+        now_us = 6540000;
         app.audio.idle = false;
         d.PermissionTick();
-        assert(d.view_.result && d.second_starts == 0);
+        assert(!d.view_.result && d.second_starts == 0);
         app.audio.idle = true;
         d.PermissionTick();
-        assert(d.second_starts == 1);
+        assert(d.view_.result && d.first_audio_done_ && d.second_starts == 1);
+        assert(!d.preview_stop_);
         queued(d, true);
-        now_us = 15000000;
+        now_us = 11100000;
         app.audio.idle = false;
+        d.PermissionTick();
+        assert(!d.preview_stop_ && d.permission_active_ && d.homes == 0);
+        app.audio.idle = true;
+        app.audio.output_in_flight_ = true;
+        d.PermissionTick();
+        assert(!d.preview_stop_ && app.audio.resets == 0);
+        app.audio.output_in_flight_ = false;
         d.PermissionTick();
         assert(d.preview_stop_ && d.permission_active_ && d.homes == 0);
         d.preview_running_ = false;
         d.PermissionTick();
-        assert(d.permission_active_ && app.toggles == 0);
-        app.audio.idle = true;
-        d.PermissionTick();
         assert(!d.permission_active_ && !d.view_.shown && d.homes == 1);
+        assert(app.audio.resets == 0);
         assert(app.audio.wake && app.toggles == 1 && d.permission_home_pending_);
         d.HandleVoiceState(kDeviceStateIdle);
         assert(d.standby == 0);
@@ -199,10 +206,10 @@ int main() {
         d.PermissionTick();
         queued(d, false);
         d.camera_unavailable_ = true;
-        now_us = 7000000;
+        now_us = 6540000;
         d.PermissionTick();
         assert(d.view_.unavailable && d.second_starts == 0);
-        now_us = 15000000;
+        assert(d.preview_stop_);
         d.preview_running_ = false;
         d.PermissionTick();
         assert(d.homes == 1 && app.toggles == 1);
@@ -213,14 +220,44 @@ int main() {
         d.permission_timer_ = &d;
         d.StartPermissionFlow();
         d.PermissionTick();
-        queued(d, false);
-        now_us = kPermissionTotalUs - kSecondClipDurationUs;
+        now_us = 6540000;
         d.PermissionTick();
-        assert(d.second_starts == 0);  // Never begin a clip that would be cut off.
-        now_us = 15000000;
+        assert(!d.view_.result && d.second_starts == 0);
+        queued(d, false);
+        app.audio.idle = false;
+        now_us = 16000000;
+        d.PermissionTick();
+        assert(!d.preview_stop_ && d.second_starts == 0);
+        app.audio.idle = true;
+        d.PermissionTick();
+        assert(d.second_starts == 1);  // Delayed playback still gets the complete second clip.
+        queued(d, true);
+        app.audio.idle = false;
+        now_us += 4560000;
+        d.PermissionTick();
+        assert(!d.preview_stop_ && app.audio.resets == 0);
+        app.audio.idle = true;
         d.preview_running_ = false;
         d.PermissionTick();
-        assert(d.homes == 1);
+        assert(d.homes == 1 && app.audio.resets == 0);
+    }
+    for (bool fail_first : {false, true}) {
+        reset();
+        RmaPhase0Display d;
+        d.permission_timer_ = &d;
+        d.first_audio_available = !fail_first;
+        d.second_audio_available = false;
+        d.StartPermissionFlow();
+        d.PermissionTick();
+        if (!fail_first) {
+            queued(d, false);
+            now_us = 6540000;
+            d.PermissionTick();
+        }
+        assert(d.preview_stop_);  // Task creation failure cannot strand the camera page.
+        d.preview_running_ = false;
+        d.PermissionTick();
+        assert(d.homes == 1 && app.toggles == 1);
     }
     {
         reset();

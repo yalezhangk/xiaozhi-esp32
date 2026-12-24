@@ -41,7 +41,7 @@ private:
     void FinishPermissionFlow();
     void CameraUnavailable();
     static void PreviewTask(void* context);
-    void StartPermissionAudio(bool result);
+    bool StartPermissionAudio(bool result);
     static void PermissionAudioTask(void* context);
     bool BusinessAllowed() const;
     std::unique_ptr<rma_demo::Runtime> runtime_;

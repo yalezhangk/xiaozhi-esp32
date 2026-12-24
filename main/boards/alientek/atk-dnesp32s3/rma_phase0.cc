@@ -17,10 +17,6 @@ extern const char permission_unregistered_start[] asm("_binary_permission_unregi
 extern const char permission_unregistered_end[] asm("_binary_permission_unregistered_ogg_end");
 
 namespace {
-constexpr int64_t kPermissionResultUs = 7000000;
-constexpr int64_t kPermissionTotalUs = 15000000;
-// RMA Ogg granule duration is 4.5185 s; PlaySound emits 76 complete 60 ms packets.
-constexpr int64_t kSecondClipDurationUs = 4560000;
 constexpr int kPreviewFramePeriodMs = 100;
 struct PermissionAudioContext {
     RmaPhase0Display* display;
@@ -532,12 +528,12 @@ void RmaPhase0Display::PreviewTask(void* context) {
     vTaskDelete(nullptr);
 }
 
-void RmaPhase0Display::StartPermissionAudio(bool result) {
+bool RmaPhase0Display::StartPermissionAudio(bool result) {
     auto* context =
         new (std::nothrow) PermissionAudioContext{this, result, permission_generation_.load()};
     if (!context) {
         ESP_LOGE("RMA_PERMISSION_AUDIO", "Audio task allocation failed");
-        return;
+        return false;
     }
     audio_task_running_ = true;
     if (xTaskCreate(PermissionAudioTask, "RMA_PERMISSION_AUDIO", 6144, context, 4, nullptr) !=
@@ -545,7 +541,9 @@ void RmaPhase0Display::StartPermissionAudio(bool result) {
         audio_task_running_ = false;
         delete context;
         ESP_LOGE("RMA_PERMISSION_AUDIO", "Audio task creation failed");
+        return false;
     }
+    return true;
 }
 
 void RmaPhase0Display::PermissionAudioTask(void* argument) {
@@ -583,15 +581,15 @@ void RmaPhase0Display::PermissionTick() {
         first_audio_started_ = true;
         ESP_LOGI("RMA_PERMISSION_AUDIO", "First local clip start at %lld ms",
                  static_cast<long long>(elapsed / 1000));
-        StartPermissionAudio(false);
+        first_audio_done_ = !StartPermissionAudio(false);
     }
-    if (first_audio_queued_ && !first_audio_done_ && elapsed < kPermissionResultUs &&
+    if (first_audio_queued_ && !first_audio_done_ && !audio_task_running_ &&
         audio.IsPlaybackIdle()) {
         first_audio_done_ = true;
         ESP_LOGI("RMA_PERMISSION_AUDIO", "First local clip drained at %lld ms",
                  static_cast<long long>(elapsed / 1000));
     }
-    if (!permission_result_shown_ && elapsed >= kPermissionResultUs) {
+    if (!permission_result_shown_ && first_audio_done_) {
         permission_result_shown_ = true;
         {
             DisplayLockGuard lock(this);
@@ -602,28 +600,23 @@ void RmaPhase0Display::PermissionTick() {
                  static_cast<long long>(elapsed / 1000), camera_unavailable_.load());
     }
     if (permission_result_shown_ && !second_audio_started_ && !camera_unavailable_ &&
-        first_audio_queued_ && !audio_task_running_ && audio.IsPlaybackIdle() &&
-        elapsed < kPermissionTotalUs - kSecondClipDurationUs) {
+        !audio_task_running_ && audio.IsPlaybackIdle()) {
         second_audio_started_ = true;
         ESP_LOGI("RMA_PERMISSION_AUDIO", "Second local clip start at %lld ms",
                  static_cast<long long>(elapsed / 1000));
-        StartPermissionAudio(true);
+        second_audio_done_ = !StartPermissionAudio(true);
     }
-    if (second_audio_queued_ && !second_audio_done_ && elapsed < kPermissionTotalUs &&
+    if (second_audio_queued_ && !second_audio_done_ && !audio_task_running_ &&
         audio.IsPlaybackIdle()) {
         second_audio_done_ = true;
         ESP_LOGI("RMA_PERMISSION_AUDIO", "Second local clip drained at %lld ms",
                  static_cast<long long>(elapsed / 1000));
     }
-    if (!permission_exit_started_ && elapsed >= kPermissionTotalUs) {
-        if (!camera_unavailable_ && !second_audio_started_)
-            ESP_LOGW("RMA_PERMISSION_AUDIO",
-                     "Second clip skipped: first clip did not drain in time");
+    if (first_audio_done_ && (second_audio_done_ || camera_unavailable_) && !audio_task_running_ &&
+        audio.IsPlaybackIdle()) {
         permission_exit_started_ = true;
         preview_stop_ = true;
-        if (!audio.IsPlaybackIdle())
-            audio.ResetDecoder();
-        ESP_LOGI("RMA_PERMISSION", "15-second flow ended at %lld ms",
+        ESP_LOGI("RMA_PERMISSION", "Local audio flow ended at %lld ms",
                  static_cast<long long>(elapsed / 1000));
         if (!preview_running_ && !audio_task_running_)
             FinishPermissionFlow();

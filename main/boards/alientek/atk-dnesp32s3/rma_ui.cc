@@ -28,7 +28,7 @@ enum class Word {
     Brand
 };
 const char* Tr(Word word, bool en) {
-    constexpr const char* zh[] = {"RMA 概览",        "电缆三相测温",       "测点详情",
+    constexpr const char* zh[] = {"RM AirSet 概览",  "电缆三相测温",       "测点详情",
                                   "历史趋势",        "电子二维码",         "业务摘要",
                                   "正在加载数据…",   "数据不可用，请重试", "备用数据 / 历史不可用",
                                   "数字化中压开关柜"};
@@ -77,7 +77,7 @@ void UiView::Create(lv_obj_t* parent) {
     lv_obj_set_style_transform_pivot_y(brand_label_, 0, 0);
     lv_obj_set_style_transform_scale(brand_label_, 180, 0);
     lv_obj_set_style_text_color(brand_label_, lv_color_hex(0xF4F7F6), 0);
-    lv_label_set_text(brand_label_, "RMA · 12 kV");
+    lv_label_set_text(brand_label_, "RM AirSet");
     ai_label_ = lv_label_create(root_);
     lv_obj_set_pos(ai_label_, 170, 3);
     lv_obj_set_width(ai_label_, 110);
@@ -133,7 +133,7 @@ void UiView::Create(lv_obj_t* parent) {
         lv_label_set_text(object, value);
         return object;
     };
-    label("RMA 12kV", 8, 6, 110, 0xF4F7F6);
+    label("RM AirSet", 8, 6, 110, 0xF4F7F6);
     standby_status_ = label("AI 离线", 214, 6, 98, 0xA9B9BE);
     auto ring = lv_obj_create(standby_);
     Plain(ring);
@@ -144,9 +144,9 @@ void UiView::Create(lv_obj_t* parent) {
     lv_obj_set_style_border_color(ring, lv_color_hex(0x3DCD58), 0);
     auto mic = label(MATERIAL_SYMBOLS_MIC, 138, 40, 44, 0x3DCD58);
     (void)mic;
-    standby_hint_ = label("请说唤醒词", 60, 102, 200, 0xA9B9BE);
+    standby_hint_ = label("请说唤醒词", 8, 102, 304, 0xA9B9BE);
     standby_title_ = label("你好，百应", 20, 126, 280, 0xF4F7F6);
-    standby_tagline_ = label("AI 智能运维助手", 45, 176, 230, 0x3DCD58);
+    standby_tagline_ = label("AI 智能运维助手", 20, 176, 280, 0x3DCD58);
     standby_footer_ = label("等待唤醒", 85, 213, 150, 0xA9B9BE);
     lv_obj_add_flag(standby_, LV_OBJ_FLAG_HIDDEN);
 
@@ -173,6 +173,7 @@ void UiView::Create(lv_obj_t* parent) {
     lv_obj_set_width(permission_status_, 304);
     lv_label_set_long_mode(permission_status_, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_align(permission_status_, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_recolor(permission_status_, true);
     lv_obj_set_style_text_color(permission_status_, lv_color_hex(0x3DCD58), 0);
     lv_label_set_text(permission_status_, "权限识别中...");
     lv_obj_add_flag(permission_, LV_OBJ_FLAG_HIDDEN);
@@ -194,8 +195,9 @@ void UiView::ShowPermission(const lv_font_t* text_font) {
 void UiView::SetPermissionResult(bool camera_unavailable) {
     lv_label_set_text(permission_status_, camera_unavailable
                                               ? "摄像头不可用，即将跳转首页！"
-                                              : "已识别，该用户未注册，\n即将跳转首页！");
-    lv_obj_set_style_text_color(permission_status_, lv_color_hex(0xEFC35A), 0);
+                                              : "已识别，该用户#FF0000 未注册#，\n即将跳转首页！");
+    lv_obj_set_style_text_color(permission_status_,
+                                lv_color_hex(camera_unavailable ? 0xEFC35A : 0x3DCD58), 0);
 }
 
 void UiView::SetPermissionCameraUnavailable() {
@@ -228,6 +230,8 @@ void UiView::ShowStandby(bool listening, bool online, bool english, const lv_fon
         lv_obj_invalidate(standby_);
     }
     UpdateStandbyFonts(text_font, icon_font);
+    lv_obj_set_style_text_font(standby_tagline_, english ? &lv_font_montserrat_14 : text_font, 0);
+    lv_obj_set_style_text_font(standby_footer_, english ? &lv_font_montserrat_14 : text_font, 0);
     auto set_text = [](lv_obj_t* label, const char* value) {
         if (std::strcmp(lv_label_get_text(label), value) != 0)
             lv_label_set_text(label, value);
@@ -235,10 +239,10 @@ void UiView::ShowStandby(bool listening, bool online, bool english, const lv_fon
     set_text(standby_status_, online ? (english ? "ONLINE" : "AI 在线")
                                      : (english ? "OFFLINE" : "AI 离线"));
     set_text(standby_hint_, listening ? (english ? "AWAKE" : "已唤醒")
-                                   : (english ? "Say the wake word" : "请说唤醒词"));
+                                      : (english ? "Say “Ni hao, Baiying”" : "请说唤醒词"));
     set_text(standby_title_, listening ? (english ? "I'm here. Go ahead." : "我在，请讲")
-                                    : (english ? "Hello, Baiying" : "你好，百应"));
-    set_text(standby_tagline_, english ? "Smart RMA assistant" : "AI 智能运维助手");
+                                       : (english ? "" : "你好，百应"));
+    set_text(standby_tagline_, english ? "Smart RM AirSet assistant" : "AI 智能运维助手");
     set_text(standby_footer_, listening ? (english ? "Listening" : "正在聆听")
                                      : (english ? "Waiting to wake" : "等待唤醒"));
 }
@@ -293,7 +297,7 @@ void UiView::UpdateHeader(DeviceState state, bool thinking, const char* network_
         lv_obj_set_style_text_font(brand_label_, header_font, 0);
         header_text_font_ = header_font;
     }
-    const char* brand = en_ ? "RMA 12 kV" : "RMA · 12 kV";
+    const char* brand = "RM AirSet";
     if (std::strcmp(lv_label_get_text(brand_label_), brand) != 0)
         lv_label_set_text(brand_label_, brand);
     const uint32_t color = std::strcmp(text, en_ ? "OFFLINE" : "离线") != 0 &&
@@ -610,9 +614,9 @@ void UiView::Show(const UiModel& model, const cJSON* result, const lv_font_t* te
     Hide(false);
     if (model.page == Page::Brand) {
         lv_label_set_text(title_, "Schneider Electric");
-        Label(18, 28, 280, "Smart RMA", &font_noto_sans_basic_30_4);
+        Label(18, 28, 280, "Smart RM AirSet", &font_noto_sans_basic_30_4);
         Label(18, 82, 280, Tr(Word::Brand, en_));
-        Label(18, 126, 280, "RMA · 12 kV", &lv_font_montserrat_14);
+        Label(18, 126, 280, "RM AirSet · 12 kV", &lv_font_montserrat_14);
         return;
     }
     if (model.page == Page::Passport) {
@@ -1356,8 +1360,11 @@ void UiView::Passport(const UiModel& model, const cJSON* result) {
             lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_RIGHT, 0);
         return label;
     };
-    Label(8, 10, 120, "RMA", &font_noto_sans_basic_30_4, 0xEDF6F8);
-    small(8, 45, 220, "Air Insulated Switchgear", &lv_font_montserrat_14, 0xA6BBC2, 145);
+    auto brand = Label(8, 10, 160, "RM AirSet", &font_noto_sans_basic_30_4, 0xEDF6F8);
+    lv_obj_set_style_transform_pivot_x(brand, 0, 0);
+    lv_obj_set_style_transform_pivot_y(brand, 0, 0);
+    lv_obj_set_style_transform_scale(brand, 190, 0);
+    small(8, 45, 220, "Gas-Insulated Ring Main Unit", &lv_font_montserrat_14, 0xA6BBC2, 145);
     constexpr const char* names_zh[] = {"额定电压", "额定电流", "短路开断电流", "额定频率",
                                         "设备编号"};
     constexpr const char* names_en[] = {"Voltage", "Current", "Breaking", "Frequency", "Device ID"};

@@ -299,10 +299,35 @@ class ContractTests(unittest.TestCase):
     def test_nameplate_matches_confirmed_values(self) -> None:
         info = read_json(DATA / "config/device_info.json")
         fields = info["fields"]
-        self.assertEqual(fields["cabinet_type"]["value"], "RM AirSet")
-        self.assertEqual(fields["power_frequency_withstand_kv"]["value"], 42)
-        self.assertEqual(fields["short_time_withstand_ka"]["value"], 25)
-        self.assertEqual(fields["short_time_duration_s"]["value"], 3)
+        expected = {
+            "cabinet_type": "RM AirSeT 断路器柜",
+            "description_en": "Gas-Insulated Ring Main Unit",
+            "manufactured_on": "2026-01",
+            "rated_voltage_kv": 12,
+            "rated_current_a": 630,
+            "rated_frequency_hz": 50,
+            "power_frequency_withstand_kv": "42/48",
+            "lightning_impulse_withstand_kv": "75/85",
+            "short_circuit_breaking_current_ka": 20,
+            "peak_making_current_ka": 50,
+            "short_time_withstand_ka": 20,
+            "short_time_duration_s": 4,
+            "peak_withstand_current_ka": 50,
+            "annual_gas_leakage_rate_pct": "<=0.025",
+            "internal_arc_class": "A-FLR",
+            "internal_arc_current_ka": 20,
+            "internal_arc_duration_s": 1,
+            "mechanical_endurance_operations": 10000,
+            "cable_charging_breaking_current_a": 25,
+            "short_circuit_breaking_operations": 30,
+        }
+        for key, value in expected.items():
+            with self.subTest(field=key):
+                self.assertEqual(fields[key]["value"], value)
+        self.assertNotIn("serial_number", fields)
+        self.assertNotIn("dimensions_mm", fields)
+        self.assertEqual(fields["manufacturer"]["value"], "施耐德电气")
+        self.assertEqual(fields["commissioned_on"]["value"], "2026-06-01")
         self.assertEqual(fields["ip"]["value"], "IP4X")
         self.assertFalse({"iac", "lsc", "partition_class"} & fields.keys())
         self.assertTrue(all(set(field) == {"value"} for field in fields.values()))

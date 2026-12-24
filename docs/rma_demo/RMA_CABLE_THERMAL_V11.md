@@ -10,7 +10,7 @@
 
 `rise_k = temperature_c - ambient_c`。沿用动态温度阈值 `expected_c + 120`（原始整数，即 12.0 °C），温升阈值为 `threshold_c - ambient_c`。温升场景 C 相相对预期值持续抬高 25.0 °C，快照动态波动不会使两项告警恢复。A、B 相保持正常。正常场景健康指数 98，温升场景 97，状态均为 `normal`，LCD 显示绿色“正常”。整柜健康指数与局部温度、温升告警分别展示；温度、温升事件等级为 `alarm`，首页、测温页及告警记录统一显示红色“告警”。`warning` 为黄色“预警”。这些是演示设定，不是实测健康评估。
 
-当前数据包及算法标识分别为 `rma-demo-20261223-v12-cable3` 和 `demo-model-8-cable3`。板端校验算法标识、schema 哈希和文件清单，旧 TF 版本不能按新三点 schema 解读；更新卡时应安装整个新版本目录并切换 `CURRENT`。不要复制旧历史文件到新目录。v12 调整了健康指数和告警等级，需配套更新固件与 TF 数据；旧 v11 目录保留。
+当前数据包及算法标识分别为 `rma-demo-20261224-v14-nameplate` 和 `demo-model-8-cable3`。板端校验算法标识、schema 哈希和文件清单，旧 TF 版本不能按新三点 schema 解读；更新卡时应安装整个新版本目录并切换 `CURRENT`。不要复制旧历史文件到新目录。v12 调整了健康指数和告警等级；v13 按用户提供的断路器柜铭牌更新参数，需配套更新固件备用数据、TF 数据和网页，v14 将制造年月更正为 2026-01，旧版本目录保留。铭牌参数参见 `RMA_NAMEPLATE_V13.md`。
 
 `dist/rma_demo_tf/`、`dist/rma_demo_web/` 和生成的固件备用头文件由 `tools/rma_demo/generate_data.py` 生成。手机页面源码在 `rma_web/`，生成器将其复制到 `dist/rma_demo_web/`。`ecs_web/` 是保留的 PIX v9 历史站点，不属于当前 RMA 交付。
 
