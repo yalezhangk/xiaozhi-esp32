@@ -77,7 +77,7 @@ void UiView::Create(lv_obj_t* parent) {
     lv_obj_set_style_transform_pivot_y(brand_label_, 0, 0);
     lv_obj_set_style_transform_scale(brand_label_, 180, 0);
     lv_obj_set_style_text_color(brand_label_, lv_color_hex(0xF4F7F6), 0);
-    lv_label_set_text(brand_label_, "PIX · 12 kV");
+    lv_label_set_text(brand_label_, "PIX");
     ai_label_ = lv_label_create(root_);
     lv_obj_set_pos(ai_label_, 170, 3);
     lv_obj_set_width(ai_label_, 110);
@@ -133,7 +133,8 @@ void UiView::Create(lv_obj_t* parent) {
         lv_label_set_text(object, value);
         return object;
     };
-    label("PIX 12kV", 8, 6, 110, 0xF4F7F6);
+    auto standby_brand = label("PIX", 8, 6, 110, 0xF4F7F6);
+    lv_obj_set_style_text_align(standby_brand, LV_TEXT_ALIGN_LEFT, 0);
     standby_status_ = label("AI 离线", 214, 6, 98, 0xA9B9BE);
     auto ring = lv_obj_create(standby_);
     Plain(ring);
@@ -169,7 +170,7 @@ void UiView::Create(lv_obj_t* parent) {
     lv_obj_set_pos(permission_image_object_, 2, 2);
     lv_obj_add_flag(permission_image_object_, LV_OBJ_FLAG_HIDDEN);
     permission_status_ = lv_label_create(permission_);
-    lv_obj_set_pos(permission_status_, 8, 180);
+    lv_obj_set_pos(permission_status_, 8, 175);
     lv_obj_set_width(permission_status_, 304);
     lv_label_set_long_mode(permission_status_, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_align(permission_status_, LV_TEXT_ALIGN_CENTER, 0);
@@ -184,7 +185,9 @@ void UiView::ShowPermission(const lv_font_t* text_font) {
     lv_obj_remove_flag(header_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_style_text_font(permission_status_, text_font, 0);
     lv_obj_set_style_transform_pivot_x(permission_status_, 152, 0);
+    lv_obj_set_style_transform_pivot_y(permission_status_, 0, 0);
     lv_obj_set_style_transform_scale(permission_status_, 220, 0);
+    lv_label_set_recolor(permission_status_, false);
     lv_label_set_text(permission_status_, "权限识别中...");
     lv_obj_set_style_text_color(permission_status_, lv_color_hex(0x3DCD58), 0);
     lv_obj_remove_flag(permission_, LV_OBJ_FLAG_HIDDEN);
@@ -192,13 +195,19 @@ void UiView::ShowPermission(const lv_font_t* text_font) {
 }
 
 void UiView::SetPermissionResult(bool camera_unavailable) {
+    // Two 28-pixel font lines must fit below the preview without bottom clipping.
+    lv_obj_set_style_transform_scale(permission_status_, 180, 0);
+    lv_label_set_recolor(permission_status_, !camera_unavailable);
     lv_label_set_text(permission_status_, camera_unavailable
-                                          ? "摄像头不可用，即将跳转首页！"
-                                          : "已识别，该用户未注册，即将跳转首页！");
-    lv_obj_set_style_text_color(permission_status_, lv_color_hex(0xEFC35A), 0);
+                                              ? "摄像头不可用，即将跳转首页！"
+                                              : "已识别，该用户#FF0000 未注册#，\n即将跳转首页！");
+    lv_obj_set_style_text_color(permission_status_,
+                                lv_color_hex(camera_unavailable ? 0xEFC35A : 0x3DCD58), 0);
 }
 
 void UiView::SetPermissionCameraUnavailable() {
+    lv_obj_set_style_transform_scale(permission_status_, 180, 0);
+    lv_label_set_recolor(permission_status_, false);
     lv_label_set_text(permission_status_, "摄像头不可用，正在等待跳转...");
     lv_obj_set_style_text_color(permission_status_, lv_color_hex(0xEFC35A), 0);
 }
@@ -293,7 +302,7 @@ void UiView::UpdateHeader(DeviceState state, bool thinking, const char* network_
         lv_obj_set_style_text_font(brand_label_, header_font, 0);
         header_text_font_ = header_font;
     }
-    const char* brand = en_ ? "PIX 12 kV" : "PIX · 12 kV";
+    const char* brand = "PIX";
     if (std::strcmp(lv_label_get_text(brand_label_), brand) != 0)
         lv_label_set_text(brand_label_, brand);
     const uint32_t color = std::strcmp(text, en_ ? "OFFLINE" : "离线") != 0 &&

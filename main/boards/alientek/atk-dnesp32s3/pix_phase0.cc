@@ -17,9 +17,8 @@ extern const char permission_unregistered_start[] asm("_binary_permission_unregi
 extern const char permission_unregistered_end[] asm("_binary_permission_unregistered_ogg_end");
 
 namespace {
-constexpr int64_t kPermissionResultUs = 7000000;
-constexpr int64_t kPermissionTotalUs = 15000000;
-constexpr int64_t kSecondClipDurationUs = 4518500;
+// Normal transitions follow playback completion; only stalled flows use this timeout.
+constexpr int64_t kPermissionTimeoutUs = 15000000;
 constexpr int kPreviewFramePeriodMs = 100;
 struct PermissionAudioContext {
     PixPhase0Display* display;
@@ -556,13 +555,12 @@ void PixPhase0Display::PermissionTick() {
                  static_cast<long long>(elapsed / 1000));
         StartPermissionAudio(false);
     }
-    if (first_audio_queued_ && !first_audio_done_ && elapsed < kPermissionResultUs &&
-        audio.IsPlaybackIdle()) {
+    if (first_audio_queued_ && !first_audio_done_ && audio.IsPlaybackIdle()) {
         first_audio_done_ = true;
         ESP_LOGI("PIX_PERMISSION_AUDIO", "First local clip drained at %lld ms",
                  static_cast<long long>(elapsed / 1000));
     }
-    if (!permission_result_shown_ && elapsed >= kPermissionResultUs) {
+    if (!permission_result_shown_ && first_audio_done_) {
         permission_result_shown_ = true;
         {
             DisplayLockGuard lock(this);
@@ -573,28 +571,29 @@ void PixPhase0Display::PermissionTick() {
                  static_cast<long long>(elapsed / 1000), camera_unavailable_.load());
     }
     if (permission_result_shown_ && !second_audio_started_ && !camera_unavailable_ &&
-        !audio_task_running_ && audio.IsPlaybackIdle() &&
-        elapsed < kPermissionTotalUs - kSecondClipDurationUs) {
+        !audio_task_running_ && audio.IsPlaybackIdle() && elapsed < kPermissionTimeoutUs) {
         second_audio_started_ = true;
         ESP_LOGI("PIX_PERMISSION_AUDIO", "Second local clip start at %lld ms",
                  static_cast<long long>(elapsed / 1000));
         StartPermissionAudio(true);
     }
-    if (second_audio_queued_ && !second_audio_done_ && elapsed < kPermissionTotalUs &&
-        audio.IsPlaybackIdle()) {
+    if (second_audio_queued_ && !second_audio_done_ && audio.IsPlaybackIdle()) {
         second_audio_done_ = true;
         ESP_LOGI("PIX_PERMISSION_AUDIO", "Second local clip drained at %lld ms",
                  static_cast<long long>(elapsed / 1000));
     }
-    if (!permission_exit_started_ && elapsed >= kPermissionTotalUs) {
+    const bool playback_finished =
+        second_audio_done_ || (camera_unavailable_ && first_audio_done_ && !second_audio_started_);
+    if (!permission_exit_started_ && (playback_finished || elapsed >= kPermissionTimeoutUs)) {
         if (!camera_unavailable_ && !second_audio_started_)
-            ESP_LOGW("PIX_PERMISSION_AUDIO", "Second clip skipped: first clip did not drain in time");
+            ESP_LOGW("PIX_PERMISSION_AUDIO",
+                     "Second clip skipped: first clip did not drain in time");
         permission_exit_started_ = true;
         preview_stop_ = true;
         esp_timer_stop(permission_timer_);
         if (!audio.IsPlaybackIdle())
             audio.ResetDecoder();
-        ESP_LOGI("PIX_PERMISSION", "15-second flow ended at %lld ms",
+        ESP_LOGI("PIX_PERMISSION", "Permission flow ended at %lld ms",
                  static_cast<long long>(elapsed / 1000));
         if (!preview_running_ && !audio_task_running_)
             FinishPermissionFlow();

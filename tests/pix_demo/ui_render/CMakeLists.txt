@@ -17,6 +17,7 @@ add_executable(pix_ui_render render.cc
     "${PIX_FONTS}/src/font_noto_sans_basic_30_4.c"
     "${PIX_FONTS}/src/font_material_symbols_20_4.c" "${PIX_QR}/qrcodegen.c")
 target_include_directories(pix_ui_render PRIVATE "${PIX_BOARD}" "${PIX_ROOT}/main"
+    "${PIX_ROOT}/main/display/lvgl_display"
     "${PIX_ROOT}/managed_components/espressif__cjson/cJSON" "${PIX_FONTS}/include" "${PIX_QR}")
 target_link_libraries(pix_ui_render PRIVATE lvgl)
 target_compile_definitions(pix_ui_render PRIVATE LV_LVGL_H_INCLUDE_SIMPLE)

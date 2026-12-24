@@ -70,12 +70,15 @@ int main(int argc, char** argv) {
         page_name.resize(page_name.size() - std::string("-after-standby").size());
     pix_demo::Page selected;
     const bool standby = page_name == "standby";
-    if (!standby && !pix_demo::ParsePage(page_name, selected))
+    const bool permission = page_name.starts_with("permission");
+    if (!standby && !permission && !pix_demo::ParsePage(page_name, selected))
         return 6;
-    if (!standby && model.page != selected)
+    if (!standby && !permission && model.page != selected)
         model.Select(selected);
     pix_demo::UiView view;
     view.Create(lv_screen_active());
+    auto root = lv_obj_get_child(lv_screen_active(), 1);
+    auto standby_panel = lv_obj_get_child(lv_screen_active(), 2);
     CJsonUniquePtr payload(cJSON_Parse(model.Result().c_str()));
     if (after_standby) {
         view.ShowStandby(false, true, model.language == "en", &font,
@@ -85,10 +88,72 @@ int main(int argc, char** argv) {
     view.Show(model, payload.get(), &font);
     view.UpdateHeader(kDeviceStateIdle, false, MATERIAL_SYMBOLS_WIFI,
                       &font_material_symbols_20_4, &font);
+    auto brand = lv_obj_get_child(lv_obj_get_child(root, 0), 0);
+    if (std::string(lv_label_get_text(brand)) != "PIX" ||
+        std::string(lv_label_get_text(lv_obj_get_child(standby_panel, 0))) != "PIX") {
+        std::cerr << "FAIL: header and standby branding must be PIX" << std::endl;
+        return 10;
+    }
     if (standby)
         view.ShowStandby(false, true, model.language == "en", &font,
                          &font_material_symbols_20_4);
+    if (permission) {
+        view.ShowPermission(&font);
+        if (page_name == "permission-result")
+            view.SetPermissionResult(false);
+        else if (page_name == "permission-unavailable")
+            view.SetPermissionResult(true);
+        else if (page_name == "permission-waiting")
+            view.SetPermissionCameraUnavailable();
+        else if (page_name == "permission-reset") {
+            view.SetPermissionResult(false);
+            view.ShowPermission(&font);
+        }
+        lv_obj_update_layout(lv_screen_active());
+        auto panel = lv_obj_get_child(root, -1);
+        auto label = lv_obj_get_child(panel, -1);
+        lv_area_t bounds;
+        lv_obj_get_coords(label, &bounds);
+        lv_obj_get_transformed_area(label, &bounds, LV_OBJ_POINT_TRANSFORM_FLAG_RECURSIVE);
+        if (bounds.x1 < 0 || bounds.x2 >= 320 || bounds.y1 < 198 || bounds.y2 >= 240) {
+            std::cerr << "FAIL: permission text outside its screen region: " << bounds.x1 << ','
+                      << bounds.y1 << " - " << bounds.x2 << ',' << bounds.y2 << std::endl;
+            return 9;
+        }
+    }
     lv_refr_now(display);
+    if (standby) {
+        int leftmost = 320;
+        for (int y = 6; y < 30; ++y) {
+            for (int x = 0; x < 118; ++x) {
+                const size_t offset = (y * 320 + x) * 4;
+                if (pixels[offset] > 150 && pixels[offset + 1] > 150 && pixels[offset + 2] > 150 &&
+                    x < leftmost)
+                    leftmost = x;
+            }
+        }
+        if (leftmost < 8 || leftmost > 12) {
+            std::cerr << "FAIL: standby PIX must start at the left margin, x=" << leftmost
+                      << std::endl;
+            return 12;
+        }
+    }
+    if (permission && page_name != "permission-unavailable" && page_name != "permission-waiting") {
+        int red = 0;
+        int green = 0;
+        for (size_t i = 198 * 320 * 4; i < pixels.size(); i += 4) {
+            const int blue = pixels[i];
+            const int g = pixels[i + 1];
+            const int r = pixels[i + 2];
+            red += r > 120 && g < 60 && blue < 60;
+            green += g > 100 && g > r * 2 && blue < 130;
+        }
+        if (!green || (page_name == "permission-result" ? red == 0 : red != 0)) {
+            std::cerr << "FAIL: permission text colors: red=" << red << ", green=" << green
+                      << std::endl;
+            return 11;
+        }
+    }
     // The physical panel is opaque RGB565; BMP's unused alpha byte must also be opaque.
     for (size_t i = 3; i < pixels.size(); i += 4)
         pixels[i] = 255;
