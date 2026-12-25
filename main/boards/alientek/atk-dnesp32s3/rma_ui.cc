@@ -688,6 +688,8 @@ void UiView::Overview(const cJSON* data, bool fallback) {
     auto score = Item(health, "index");
     auto alarms = Item(data, "active_alarm_count");
     const int alarm_count = cJSON_IsNumber(alarms) ? alarms->valueint : -1;
+    const auto warnings = Item(data, "active_warning_count");
+    const int warning_count = cJSON_IsNumber(warnings) ? warnings->valueint : -1;
     const std::string health_status = Text(health, "status");
     const bool known_health = health_status == "normal" || health_status == "warning" ||
                               health_status == "severe" || health_status == "alarm";
@@ -740,10 +742,9 @@ void UiView::Overview(const cJSON* data, bool fallback) {
     SetOverviewLabel(7, en_ ? "HEALTH" : "健康指数", 0xA9B9BE);
     SetOverviewLabel(8,
                      fallback                     ? (en_ ? "Limited data" : "数据受限")
-                     : alarm_count < 0            ? (en_ ? "Unknown" : "未知")
                      : !score_valid               ? (en_ ? "Unknown" : "未知")
                      : score->valuedouble < 80    ? (en_ ? "Alarm" : "健康告警")
-                     : health_status == "normal"  ? (en_ ? "Normal" : "正常")
+                     : health_status == "normal"  ? (en_ ? "Healthy" : "健康")
                      : health_status == "warning" ? (en_ ? "Warning" : "预警")
                      : health_status == "severe" || health_status == "alarm"
                          ? (en_ ? "Alarm" : "告警")
@@ -781,24 +782,42 @@ void UiView::Overview(const cJSON* data, bool fallback) {
     const bool protection_action = protection_valid && protection->valuedouble != 0;
     const bool protection_error = protection_valid && self_test->valuedouble == 0;
     SetOverviewLabel(14, en_ ? "PROTECTION" : "保护", 0xA9B9BE);
-    SetOverviewLabel(15, !protection_valid ? (en_ ? "Unknown" : "未知")
-                         : protection_action ? (en_ ? "Tripped" : "动作")
-                         : protection_error ? (en_ ? "Fault" : "异常")
-                         : (en_ ? "Normal" : "正常"),
-                     !protection_valid ? 0x687780
-                     : protection_action || protection_error ? 0xFF4D4F : 0x3DCD58);
-    const auto pd_amplitude = Item(Item(data, "pd"), "B.amplitude_pc");
-    const bool pd_valid = cJSON_IsNumber(pd_amplitude);
+    SetOverviewLabel(15,
+                     !protection_valid   ? (en_ ? "Unknown" : "未知")
+                     : protection_action ? (en_ ? "Tripped" : "动作")
+                     : protection_error  ? (en_ ? "Fault" : "异常")
+                                         : (en_ ? "Normal" : "正常"),
+                     !protection_valid                       ? 0x687780
+                     : protection_action || protection_error ? 0xFF4D4F
+                                                             : 0x3DCD58);
+    const auto pd = Item(data, "pd");
+    const auto pd_limit = Item(pd, "mean_warning_threshold_pc");
+    bool pd_valid = cJSON_IsNumber(pd_limit), pd_warning = false, pd_alarm = false;
+    for (char phase : std::string("ABC")) {
+        const std::string prefix(1, phase);
+        auto mean = Item(pd, (prefix + ".mean_24h_pc").c_str());
+        pd_valid &= cJSON_IsNumber(mean);
+        pd_warning |= cJSON_IsNumber(mean) && cJSON_IsNumber(pd_limit) &&
+                      mean->valuedouble > pd_limit->valuedouble;
+    }
+    const auto pd_amplitude = Item(pd, "B.amplitude_pc");
+    pd_alarm = cJSON_IsNumber(pd_amplitude) && pd_amplitude->valuedouble > 100;
     SetOverviewLabel(16, en_ ? "PD" : "局放", 0xA9B9BE);
-    SetOverviewLabel(17, !pd_valid ? (en_ ? "Unknown" : "未知")
-                          : pd_amplitude->valuedouble > 1000 ? (en_ ? "Alarm" : "告警")
-                         : (en_ ? "Normal" : "正常"),
-                     !pd_valid ? 0x687780
-                      : pd_amplitude->valuedouble > 1000 ? 0xFF4D4F : 0x3DCD58);
+    SetOverviewLabel(17,
+                     !pd_valid                ? (en_ ? "Unknown" : "未知")
+                     : pd_alarm || pd_warning ? (en_ ? "Warning" : "预警")
+                                              : (en_ ? "Normal" : "正常"),
+                     !pd_valid                ? 0x687780
+                     : pd_alarm || pd_warning ? 0xFFB547
+                                              : 0x3DCD58);
     SetOverviewLabel(18, en_ ? "ALARMS" : "告警", 0xA9B9BE);
-    SetOverviewLabel(19, alarm_count < 0 ? "--" :
-                         std::to_string(alarm_count) + (en_ ? "" : " 条"),
-                     alarm_count < 0 ? 0x687780 : alarm_count ? condition : 0x3DCD58);
+    SetOverviewLabel(
+        19,
+        alarm_count < 0 || warning_count < 0 ? "--" : std::to_string(warning_count + alarm_count),
+        alarm_count < 0 || warning_count < 0 ? 0x687780
+        : alarm_count                        ? 0xFF4D4F
+        : warning_count > 0                  ? 0xFFB547
+                                             : 0x3DCD58);
 }
 
 void UiView::Thermal(const cJSON* data, bool fallback) {
@@ -1165,11 +1184,14 @@ void UiView::PartialDischarge(const cJSON* data) {
         lv_obj_set_style_bg_color(card, lv_color_hex(0x142127), 0);
         lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
         Label(x + 7, 34, 85, phase, &lv_font_montserrat_14, 0xA9B9BE);
-        auto value = Label(x + 7, 57, 86,
-                           Value(data, (phase + ".mean_24h_pc").c_str()),
+        const bool warning = Text(data, (phase + ".mean_status").c_str()) == "warning";
+        if (warning)
+            CompactLabel(x + 27, 34, 68, en_ ? "Warning" : "预警", 0xFFB547);
+        auto value = Label(x + 7, 57, 86, Value(data, (phase + ".mean_24h_pc").c_str()),
                            &font_noto_sans_basic_30_4,
                            cJSON_IsNumber(Item(data, (phase + ".mean_24h_pc").c_str()))
-                               ? 0xF4F7F6 : 0x687780);
+                               ? (warning ? 0xFFB547 : 0xF4F7F6)
+                               : 0x687780);
         lv_label_set_long_mode(value, LV_LABEL_LONG_CLIP);
         CompactLabel(x + 7, 96, 87, en_ ? "24h avg" : "24h 平均", 0xA9B9BE);
         CompactLabel(x + 7, 115, 87,
@@ -1565,15 +1587,19 @@ void UiView::Business(Page page, const cJSON* data) {
                 const int y = 27 + i * 38;
                 const auto point = Text(evidence, "point_id", Text(evidence, "module"));
                 const bool cable_rise = Text(evidence, "field") == "T03.rise_k";
+                const bool pd_mean =
+                    Text(evidence, "module") == "pd" &&
+                    Text(evidence, "field").find(".mean_24h_pc") != std::string::npos;
                 CompactLabel(5, y, 165,
-                             point == "T03"
+                             pd_mean ? point + (en_ ? " mean PD" : "相平均局放")
+                             : point == "T03"
                                  ? (cable_rise ? (en_ ? "C cable rise" : "C相电缆头温升")
                                                : (en_ ? "C cable temp" : "C相电缆头温度"))
                                  : point,
                              0xF4F7F6);
                 CompactLabel(5, y + 19, 164,
-                             Value(evidence, "value") + "/" + Value(evidence, "threshold") +
-                                 (cable_rise ? " K" : " °C"),
+                             Value(evidence, "value") + "/" + Value(evidence, "threshold") + " " +
+                                 Text(evidence, "unit"),
                              0xA9B9BE);
                 auto badge = CompactLabel(207, y + 5, 95,
                                           recovered                ? (en_ ? "Recovered" : "已恢复")

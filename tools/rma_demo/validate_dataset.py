@@ -401,7 +401,7 @@ def validate_semantics(
         )
     expected = {
         "normal": set(),
-        "thermal": {"thermal_temperature", "thermal_rise"},
+        "thermal": {"pd_mean_C"},
         "humid": {"environment"},
         "breaker": {"breaker"},
         "pd": {"pd"},
@@ -411,7 +411,7 @@ def validate_semantics(
         set(conditions) == expected[scene],
         "Fault scenario contamination or missing anomaly",
     )
-    if scene in ("thermal", "combined"):
+    if scene == "combined":
         values = baseline["data"]["thermal"]
         hottest = max(
             range(1, 4), key=lambda p: values[f"T{p:02d}.temperature_c"]

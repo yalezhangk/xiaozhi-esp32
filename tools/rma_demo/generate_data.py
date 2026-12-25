@@ -296,6 +296,10 @@ def active_conditions(
         )
     if pd["B.amplitude_pc"] > 1000:
         result["pd"] = (pd["B.amplitude_pc"], 1000, "B.amplitude_pc")
+    for phase in "ABC":
+        field = f"{phase}.mean_24h_pc"
+        if pd[field] > 2000:
+            result[f"pd_mean_{phase}"] = (pd[field], 2000, field)
     if data["electrical"]["protection_active"]:
         result["electrical"] = (1, 0, "protection_active")
     return result
@@ -414,7 +418,10 @@ def histories(
                 ambient + 70 + (load * load * (20 + point // 3)) // 100000
             )
             deviation = ((config.seed + point * 13 + index // 16) % 7) - 3
-            if point == 2 and scene in ("thermal", "combined"):
+            # Retain the former temperature events as recovered history.
+            if point == 2 and (
+                scene == "combined" or (scene == "thermal" and index < 96)
+            ):
                 deviation += 250
             temperature = expected + deviation
             rate = (
@@ -439,7 +446,13 @@ def histories(
         previous = thermal
         pd_values = []
         for phase in range(3):
-            amplitude = 162 + phase * 18 + ((config.seed + index * 3 + phase * 7) % 41)
+            base = (650, 780, 900)[phase]
+            spread = 100
+            if phase == 2 and scene == "thermal":
+                # A gradual fortnight rise followed by a full stable 24-hour window.
+                base += round(2200 * min(1.0, progress * 14 / 13))
+                spread = round(100 + 300 * min(1.0, progress * 14 / 13))
+            amplitude = base + round(spread * math.sin(angle + 2 * math.pi / 96))
             if phase == 1 and scene in ("pd", "combined"):
                 amplitude += round(1650 * progress)
             window = pd_window[phase]
@@ -460,7 +473,7 @@ def histories(
                     100 + amplitude // 4,
                     round(pd_mean_sum[phase] / len(mean_window)),
                     window[0][1],
-                    int(amplitude > 1000),
+                    int(amplitude > 1000 and scene in ("pd", "combined")),
                 ]
             )
         for key, values in (
@@ -494,10 +507,16 @@ def histories(
                     timestamp,
                     len(events["alarm"]) + 1,
                     {
-                        "module": "thermal" if module.startswith("thermal_") else module,
+                        "module": (
+                            "thermal" if module.startswith("thermal_")
+                            else "pd" if module.startswith("pd_mean_") else module
+                        ),
                         "condition": module,
                         "device_id": config.device_id,
-                        "point_id": "T03" if module.startswith("thermal_") else None,
+                        "point_id": (
+                            "T03" if module.startswith("thermal_")
+                            else field[0] if module.startswith("pd_mean_") else None
+                        ),
                         "field": field,
                         "value": value,
                         "threshold": threshold,
@@ -507,8 +526,15 @@ def histories(
                         "recovered_at": None,
                         "last_observed_at": timestamp,
                         "evidence": "synthetic_threshold_crossing",
-                        "cause_id": "CAUSE_THERMAL" if module.startswith("thermal_") else f"CAUSE_{module.upper()}",
-                        "recommendation_id": "QUALIFIED_INSPECTION",
+                        "cause_id": (
+                            "CAUSE_THERMAL" if module.startswith("thermal_")
+                            else "CAUSE_PD_MEAN" if module.startswith("pd_mean_")
+                            else f"CAUSE_{module.upper()}"
+                        ),
+                        "recommendation_id": (
+                            "PD_TREND_INSPECTION" if module.startswith("pd_mean_")
+                            else "QUALIFIED_INSPECTION"
+                        ),
                     },
                 )
                 events["alarm"].append(alarm)
@@ -618,12 +644,19 @@ def media(
     for phase in "ABC":
         key = f"{scene}-prpd-{phase}"
         abnormal = phase == "B" and scene in ("pd", "combined")
+        elevated_mean = phase == "C" and scene == "thermal"
+        levels = (
+            (20, 100, 310, 350) if elevated_mean
+            else (20, 50, 65, 75) if phase == "A"
+            else (20, 50, 78, 88) if phase == "B"
+            else (20, 50, 90, 100)
+        )
         points = [
             [angle, amplitude, (angle * 7 + amplitude * 3) % 23 + 1]
             for angle in range(0, 360, 10)
-            for amplitude in (20, 50, 100, 185)
+            for amplitude in levels
             if amplitude == 20
-            or (abnormal and abs(math.sin(math.radians(angle))) > 0.85)
+            or ((abnormal or elevated_mean) and abs(math.sin(math.radians(angle))) > 0.85)
         ]
         arrays[key] = {
             "demo": True,
@@ -860,7 +893,7 @@ def generate(config: DemoConfig, output: Path) -> tuple[Path, Path]:
             {"id": key, "zh-CN": zh, "en": en, "demo": True}
             for key, zh, en in (
                 ("normal", "正常运行", "Normal operation"),
-                ("thermal", "温升告警", "Temperature rise alarm"),
+                ("thermal", "C相平均局放预警", "Phase C mean PD warning"),
             )
         ],
     )
@@ -1001,6 +1034,14 @@ def generate(config: DemoConfig, output: Path) -> tuple[Path, Path]:
             "QUALIFIED_INSPECTION": {
                 "zh-CN": "仅核查只读信息，由合格人员按批准流程安排检查。",
                 "en": "Review read-only information; qualified personnel should arrange inspection under approved procedures.",
+            },
+            "CAUSE_PD_MEAN": {
+                "zh-CN": "平均局部放电超过预警阈值，原因需结合趋势和进一步检测确认。",
+                "en": "Mean partial discharge exceeds the warning threshold; review trends and further testing to confirm the cause.",
+            },
+            "PD_TREND_INSPECTION": {
+                "zh-CN": "建议持续关注该相局放变化趋势，并安排进一步检测。",
+                "en": "Continue monitoring the affected phase's partial discharge trend and arrange further testing.",
             },
             **{
                 f"CAUSE_{module.upper()}": {"zh-CN": text, "en": english}

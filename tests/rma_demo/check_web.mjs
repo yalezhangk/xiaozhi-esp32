@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 const root = path.resolve('dist/rma_demo_web');
-const app = { innerHTML: '' };
+const app = { innerHTML: '', insertAdjacentHTML(_position, html) { this.innerHTML += html; } };
 const button = { onclick: null };
 globalThis.document = {
   querySelector: selector => selector === '#app' ? app : button,
@@ -21,8 +21,11 @@ assert.match(app.innerHTML, /C 相电缆头/);
 assert.match(app.innerHTML, /温升/);
 assert.match(app.innerHTML, /class="score">97</);
 assert.doesNotMatch(app.innerHTML, /PIX|T08/);
+assert.match(app.innerHTML, /1\/0/);
+assert.match(app.innerHTML, /平均局放.*预警/);
+assert.doesNotMatch(app.innerHTML, /card alarm/);
 button.onclick();
 assert.equal(document.documentElement.lang, 'en');
 assert.match(app.innerHTML, /Phase C cable termination/);
-assert.match(app.innerHTML, /Active alarms/);
-console.log('PASS: RMA mobile page uses three cable phases, two alarms, and both languages');
+assert.match(app.innerHTML, /Active warnings \/ alarms/);
+console.log('PASS: RMA mobile page uses three cable phases, one warning and no alarms, and both languages');

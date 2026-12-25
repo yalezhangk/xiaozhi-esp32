@@ -365,6 +365,15 @@ CJsonUniquePtr Data::Baseline(const Request& r) {
         auto pd = Item(data, "pd");
         for (int index = 0; index < 3; ++index) {
             const std::string prefix(1, "ABC"[index]);
+            auto mean = const_cast<cJSON*>(Item(pd, (prefix + ".mean_24h_pc").c_str()));
+            if (mean->valuedouble != kMissing) {
+                const uint32_t range = index == 2 && mean->valuedouble > 2000 ? 501 : 201;
+                const int32_t delta =
+                    static_cast<int32_t>(
+                        (r.tick * 7U + (index + 1) * 13U + package_.Config().seed) % range) -
+                    100;
+                cJSON_SetNumberValue(mean, mean->valuedouble + delta);
+            }
             auto amplitude = const_cast<cJSON*>(Item(pd, (prefix + ".amplitude_pc").c_str()));
             auto noise = const_cast<cJSON*>(Item(pd, (prefix + ".noise_pc").c_str()));
             auto repetition = const_cast<cJSON*>(Item(pd, (prefix + ".repetition_hz").c_str()));
@@ -428,10 +437,10 @@ CJsonUniquePtr Data::Current(const Request& r, const cJSON* baseline) {
         for (const char* key : {"positions", "health"})
             Put(result.get(), key, Clone(Item(baseline, key)));
         const auto alarm_ids = Item(baseline, "active_alarm_ids");
-        const int alarm_count = cJSON_GetArraySize(alarm_ids);
-        cJSON_AddNumberToObject(result.get(), "active_alarm_count", alarm_count);
+        const int event_count = cJSON_GetArraySize(alarm_ids);
+        int alarm_count = 0, warning_count = 0;
         auto summaries = Array();
-        if (alarm_count > 0) {
+        if (event_count > 0) {
             Request alarm_request = r;
             alarm_request.status = "active";
             alarm_request.event_id.clear();
@@ -448,13 +457,20 @@ CJsonUniquePtr Data::Current(const Request& r, const cJSON* baseline) {
                     continue;
                 auto summary = Object();
                 auto alarm_data = Item(event, "data");
-                for (const char* key : {"module", "point_id", "field", "severity", "value",
-                                        "threshold", "unit"})
+                if (Text(alarm_data, "severity") == "warning")
+                    ++warning_count;
+                else
+                    ++alarm_count;
+                for (const char* key :
+                     {"module", "point_id", "field", "severity", "value", "threshold", "unit"})
                     Put(summary.get(), key, Clone(Item(alarm_data, key)));
                 cJSON_AddItemToArray(summaries.get(), summary.release());
             }
         }
         Put(result.get(), "active_alarms", std::move(summaries));
+        cJSON_AddNumberToObject(result.get(), "active_alarm_count", alarm_count);
+        cJSON_AddNumberToObject(result.get(), "active_warning_count", warning_count);
+        Put(result.get(), "operating_status", Clone(Item(Item(baseline, "health"), "status")));
         auto thermal = Item(data, "thermal");
         int hottest = -1, highest_rise = -1;
         for (int i = 0; i < 3; ++i) {
@@ -496,6 +512,8 @@ CJsonUniquePtr Data::Current(const Request& r, const cJSON* baseline) {
         for (const char* module : {"environment", "electrical", "pd", "breaker_state"})
             if (auto definition = Module(module))
                 Put(result.get(), module, Physical(Item(data, module), *definition));
+        cJSON_AddNumberToObject(const_cast<cJSON*>(Item(result.get(), "pd")),
+                                "mean_warning_threshold_pc", 200);
         Put(result.get(), "gas", GasPhysical(Item(data, "gas")));
         cJSON_AddBoolToObject(result.get(), "history_available", true);
         if (r.ui_page == "passport_fixed")
@@ -640,15 +658,25 @@ CJsonUniquePtr Data::Current(const Request& r, const cJSON* baseline) {
         if (!r.section.empty() && r.section != "current")
             return Failure("INVALID_SECTION");
         auto values = Physical(Item(data, "pd"), *Module("pd"));
+        cJSON_AddNumberToObject(values.get(), "mean_warning_threshold_pc", 200);
+        for (char phase : std::string("ABC")) {
+            const std::string prefix(1, phase);
+            auto mean = Item(values.get(), (prefix + ".mean_24h_pc").c_str());
+            cJSON_AddStringToObject(values.get(), (prefix + ".mean_status").c_str(),
+                                    !cJSON_IsNumber(mean)     ? "unavailable"
+                                    : mean->valuedouble > 200 ? "warning"
+                                                              : "normal");
+        }
         if (!r.point.empty() && r.point != "all") {
             if (r.point != "A" && r.point != "B" && r.point != "C")
                 return Failure("INVALID_PHASE");
             for (char phase : std::string("ABC")) {
                 if (phase == r.point[0])
                     continue;
-                for (const char* suffix :
-                     {"amplitude_pc", "noise_pc", "repetition_hz", "mean_24h_pc",
-                      "peak_24h_pc", "type"}) {
+                cJSON_DeleteItemFromObjectCaseSensitive(
+                    values.get(), (std::string(1, phase) + ".mean_status").c_str());
+                for (const char* suffix : {"amplitude_pc", "noise_pc", "repetition_hz",
+                                           "mean_24h_pc", "peak_24h_pc", "type"}) {
                     std::string key = std::string(1, phase) + "." + suffix;
                     cJSON_DeleteItemFromObjectCaseSensitive(values.get(), key.c_str());
                     cJSON_DeleteItemFromObjectCaseSensitive(
@@ -692,7 +720,7 @@ CJsonUniquePtr Data::History(const Request& r, int64_t offset) {
     std::string metric = r.metric.empty()
                              ? (std::strcmp(module->name, "thermal") == 0       ? "temperature_c"
                                 : std::strcmp(module->name, "environment") == 0 ? "humidity_pct"
-                                : std::strcmp(module->name, "pd") == 0          ? "amplitude_pc"
+                                : std::strcmp(module->name, "pd") == 0          ? "mean_24h_pc"
                                 : std::strcmp(module->name, "electrical") == 0  ? "active_kw"
                                 : std::strcmp(module->name, "gas") == 0         ? "gas_pressure_p20"
                                                                                 : "opening_count")
@@ -705,7 +733,7 @@ CJsonUniquePtr Data::History(const Request& r, int64_t offset) {
         for (int point : points)
             names.push_back(PointName(point) + "." + metric);
     } else if (std::strcmp(module->name, "pd") == 0) {
-        std::string phases = r.point.empty() ? "B" : r.point == "all" ? "ABC" : r.point;
+        std::string phases = r.point.empty() ? "C" : r.point == "all" ? "ABC" : r.point;
         if (phases.empty() || phases.size() > 3 ||
             phases.find_first_not_of("ABC") != std::string::npos)
             return Failure("INVALID_PHASE");
@@ -971,6 +999,19 @@ CJsonUniquePtr Data::Events(const Request& r, const std::string& kind) {
             std::string module = Text(data, "module"), field = Text(data, "field");
             const ModuleDef* def = Module(module);
             int selected = def ? Field(*def, field) : -1;
+            if (Text(data, "status") == "active" && selected >= 0) {
+                auto snapshot = Baseline(r);
+                if (!snapshot)
+                    return {};
+                auto current =
+                    Item(Item(Item(snapshot.get(), "data"), module.c_str()), field.c_str());
+                if (cJSON_IsNumber(current) && current->valuedouble != kMissing)
+                    cJSON_SetNumberValue(const_cast<cJSON*>(Item(data, "value")),
+                                         current->valuedouble / def->fields[selected].scale);
+                auto observed = const_cast<cJSON*>(Item(data, "last_observed_at"));
+                if (cJSON_IsNumber(observed))
+                    cJSON_SetNumberValue(observed, Item(snapshot.get(), "as_of")->valuedouble);
+            }
             cJSON_AddStringToObject(const_cast<cJSON*>(data), "unit",
                                     module == "breaker" ? "ms"
                                     : selected >= 0     ? def->fields[selected].unit
@@ -1061,7 +1102,7 @@ CJsonUniquePtr Data::Report(const Request& r) {
                     return {};
                 std::string selected = module == "thermal"         ? "T03.temperature_c"
                                        : module == "environment"   ? "humidity_pct"
-                                       : module == "pd"            ? "B.amplitude_pc"
+                                       : module == "pd"            ? "C.mean_24h_pc"
                                        : module == "breaker_state" ? "opening_count"
                                        : module == "gas"           ? "gas_pressure_p20"
                                                                    : "active_kw";
@@ -1164,6 +1205,7 @@ CJsonUniquePtr Data::Fallback(const Request& r) {
         const int alarm_count = cJSON_GetArraySize(Item(fallback.get(), "active_alarm_ids"));
         cJSON_DeleteItemFromObjectCaseSensitive(fallback.get(), "active_alarm_ids");
         cJSON_AddNumberToObject(fallback.get(), "active_alarm_count", alarm_count);
+        cJSON_AddNumberToObject(fallback.get(), "active_warning_count", 0);
     }
     if (IsTool(r, "get_thermal")) {
         std::string selector = r.point.empty() ? "all" : r.point;

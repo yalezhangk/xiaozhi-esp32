@@ -105,7 +105,52 @@ class Probe:
 
 @unittest.skipUnless(PROBE.exists(), "Build the native C++ data runner first")
 class BoardDataTests(unittest.TestCase):
-    def test_three_cable_points_match_overview_and_double_alarm(self) -> None:
+    def test_pd_warning_matches_live_event_in_both_languages(self) -> None:
+        history = self.probe.query("get_history", module="pd", period="24h")["data"]
+        self.assertEqual(history["series"][0]["metric"], "C.mean_24h_pc")
+        self.assertGreater(history["series"][0]["mean"], 200)
+        for language in ("zh-CN", "en"):
+            for tick in (0, 1, 42, 100, 500, CONFIG.max_tick):
+                pd = self.probe.query("get_pd", tick=tick, language=language)["data"]
+                overview = self.probe.query("get_overview", tick=tick, language=language)["data"]
+                events = self.probe.query("get_alarms", status="active", tick=tick, language=language)["data"]["events"]
+                self.assertEqual(len(events), 1)
+                event = events[0]["data"]
+                self.assertEqual((event["field"], event["severity"], event["unit"]),
+                                 ("C.mean_24h_pc", "warning", "pC"))
+                self.assertEqual(event["value"], pd["C.mean_24h_pc"])
+                self.assertEqual(event["threshold"], pd["mean_warning_threshold_pc"])
+                baseline = read_json(SOURCE / "scenarios/thermal/baseline.json")
+                self.assertEqual(event["last_observed_at"], baseline["as_of"] + tick * CONFIG.tick_seconds)
+                self.assertEqual(overview["active_alarms"][0]["value"], event["value"])
+                self.assertEqual((overview["active_warning_count"], overview["active_alarm_count"]), (1, 0))
+                self.assertEqual(overview["operating_status"], "normal")
+                self.assertEqual(overview["health"], {"index": 97, "status": "normal"})
+                self.assertEqual([pd[f"{phase}.mean_status"] for phase in "ABC"],
+                                 ["normal", "normal", "warning"])
+
+    def test_overall_status_preserves_non_normal_health(self) -> None:
+        relative = "scenarios/thermal/baseline.json"
+        baseline = read_json(SOURCE / relative)
+        for status, index in (("warning", 85), ("alarm", 70), ("severe", 60)):
+            with self.subTest(status=status):
+                baseline["health"] = {"index": index, "status": status}
+                with self.change(relative, json_bytes(baseline), rehash=True):
+                    self.assertTrue(self.probe.query("__reload")["ready"])
+                    overview = self.probe.query(
+                        "get_overview", scene="thermal", tick=4
+                    )
+                    self.assertEqual(overview["status"], "ok", overview)
+                    data = overview["data"]
+                    self.assertEqual(data["operating_status"], status)
+                    self.assertEqual(data["health"], baseline["health"])
+                    self.assertEqual(data["active_warning_count"], 1)
+                    self.assertEqual(data["active_alarm_count"], 0)
+                    self.assertEqual(
+                        data["active_alarms"][0]["field"], "C.mean_24h_pc"
+                    )
+
+    def test_three_cable_points_match_overview_and_pd_warning(self) -> None:
         overview = self.probe.query("get_overview", scene="thermal", tick=42)
         thermal = self.probe.query("get_thermal", scene="thermal", point="all", tick=42)
         alarms = self.probe.query("get_alarms", scene="thermal", status="active", tick=42)
@@ -115,21 +160,22 @@ class BoardDataTests(unittest.TestCase):
         )
         self.assertEqual([item["point_id"] for item in thermal["data"]["points"]],
                          ["T01", "T02", "T03"])
-        self.assertEqual(thermal["data"]["highest_point_id"], "T03")
-        self.assertEqual(overview["data"]["highest_point_id"], "T03")
-        self.assertEqual(overview["data"]["active_alarm_count"], 2)
+        self.assertEqual(thermal["data"]["highest_point_id"], overview["data"]["highest_point_id"])
+        self.assertTrue(all(point["status"] == "normal" for point in thermal["data"]["points"]))
+        self.assertEqual(overview["data"]["active_alarm_count"], 0)
+        self.assertEqual(overview["data"]["active_warning_count"], 1)
         self.assertEqual(overview["data"]["health"], {"index": 97, "status": "normal"})
         self.assertEqual(
             {item["data"]["severity"] for item in alarms["data"]["events"]},
-            {"alarm"},
+            {"warning"},
         )
         self.assertEqual(
             {item["data"]["field"] for item in alarms["data"]["events"]},
-            {"T03.temperature_c", "T03.rise_k"},
+            {"C.mean_24h_pc"},
         )
         self.assertEqual(
             {item["data"]["unit"] for item in alarms["data"]["events"]},
-            {"°C", "K"},
+            {"pC"},
         )
         self.assertTrue(all(item["data"]["possible_cause"] for item in alarms["data"]["events"]))
         self.assertEqual(len(history["data"]["series"]), 3)
@@ -209,6 +255,9 @@ class BoardDataTests(unittest.TestCase):
                 self.assertEqual(overview["status"], "ok", overview)
                 self.assertEqual(
                     overview["data"]["health"], baseline["health"]
+                )
+                self.assertEqual(
+                    overview["data"]["operating_status"], baseline["health"]["status"]
                 )
                 self.assertEqual(
                     overview["data"]["positions"], baseline["positions"]
@@ -346,7 +395,7 @@ class BoardDataTests(unittest.TestCase):
                                 / field.scale,
                             )
         result = self.probe.query("get_thermal", point="highest")
-        self.assertEqual(result["data"]["points"][0]["point_id"], "T03")
+        self.assertEqual(result["data"]["points"][0]["point_id"], self.probe.query("get_overview")["data"]["highest_point_id"])
         self.assertEqual(
             len(
                 self.probe.query("get_thermal", point="all")["data"]["points"]
@@ -453,7 +502,7 @@ class BoardDataTests(unittest.TestCase):
                 status="active",
             )
             event = result["data"]["events"][0]["data"]
-            self.assertEqual(event["unit"], "°C")
+            self.assertEqual(event["unit"], "pC")
             self.assertEqual(event["scale"], 1)
             self.assertGreater(event["value"], event["threshold"])
             self.assertTrue(event["possible_cause"])
@@ -469,9 +518,10 @@ class BoardDataTests(unittest.TestCase):
             "get_alarms", scene="thermal", status="active", limit=5
         )
         self.assertEqual(thermal["status"], "ok", thermal)
-        self.assertEqual(len(thermal["data"]["events"]), 2)
+        self.assertEqual(len(thermal["data"]["events"]), 1)
         overview = self.probe.query("get_overview", scene="thermal")
-        self.assertEqual(overview["data"]["active_alarm_count"], 2)
+        self.assertEqual(overview["data"]["active_alarm_count"], 0)
+        self.assertEqual(overview["data"]["active_warning_count"], 1)
         self.assertCountEqual(overview["data"]["active_alarms"], [
             {key: event["data"][key] for key in (
                 "module", "point_id", "field", "severity", "value", "threshold", "unit"
@@ -480,7 +530,7 @@ class BoardDataTests(unittest.TestCase):
         ])
         self.assertEqual(
             {event["data"]["field"] for event in thermal["data"]["events"]},
-            {"T03.temperature_c", "T03.rise_k"},
+            {"C.mean_24h_pc"},
         )
 
     def test_06_alarm_pagination_is_active_first_and_time_ordered(self) -> None:
@@ -494,8 +544,8 @@ class BoardDataTests(unittest.TestCase):
             self.assertEqual(result["status"], "ok", result)
             events.extend(result["data"]["events"])
             cursor = result["data"]["next_cursor"]
-        self.assertEqual(len(events), 2)
-        self.assertEqual(len({event["id"] for event in events}), 2)
+        self.assertEqual(len(events), 3)
+        self.assertEqual(len({event["id"] for event in events}), 3)
         order = [
             (event["data"]["status"] != "active", -event["timestamp"])
             for event in events
@@ -543,7 +593,7 @@ class BoardDataTests(unittest.TestCase):
         selected = {
             "thermal": "T03.temperature_c",
             "environment": "humidity_pct",
-            "pd": "B.amplitude_pc",
+            "pd": "C.mean_24h_pc",
             "electrical": "active_kw",
             "breaker_state": "opening_count",
             "gas": "gas_pressure_p20",
@@ -940,9 +990,9 @@ class BoardDataTests(unittest.TestCase):
                 point["deviation_k"], point["temperature_c"] - point["expected_c"]
             )
             self.assertAlmostEqual(
-                point["threshold_excess_k"], point["temperature_c"] - point["threshold_c"]
+                point["threshold_excess_k"], max(0, point["temperature_c"] - point["threshold_c"])
             )
-            self.assertAlmostEqual(point["deviation_k"] - point["threshold_excess_k"], 12)
+            self.assertEqual(point["threshold_excess_k"], 0)
             self.assertEqual(
                 result["data"]["units"]["threshold_excess_k"], "K"
             )

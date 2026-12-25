@@ -127,7 +127,7 @@ class UiTests(unittest.TestCase):
                 )
             )
 
-    def test_normal_health_and_c_phase_double_alarm_are_present_together(self) -> None:
+    def test_normal_health_and_c_phase_pd_warning_are_present_together(self) -> None:
         overview = self.probe.query("get_overview", scene="thermal", tick=0)
         thermal = self.probe.query(
             "get_thermal", scene="thermal", point="T03", tick=0
@@ -136,15 +136,17 @@ class UiTests(unittest.TestCase):
             "get_alarms", scene="thermal", status="active", tick=0
         )
         self.assertEqual(overview["data"]["health"], {"index": 97, "status": "normal"})
+        self.assertEqual(overview["data"]["operating_status"], "normal")
         point = thermal["data"]["points"][0]
         self.assertEqual(point["point_id"], "T03")
-        self.assertEqual(point["temperature_c"], 61.0)
-        self.assertEqual(point["rise_k"], 37.1)
-        self.assertEqual(point["threshold_c"], 47.8)
-        self.assertEqual(len(alarms["data"]["events"]), 2)
+        self.assertLess(point["temperature_c"], point["threshold_c"])
+        self.assertLess(point["rise_k"], point["rise_threshold_k"])
+        self.assertEqual(overview["data"]["active_warning_count"], 1)
+        self.assertEqual(overview["data"]["active_alarm_count"], 0)
+        self.assertEqual(len(alarms["data"]["events"]), 1)
         self.assertEqual(
             {event["data"]["field"] for event in alarms["data"]["events"]},
-            {"T03.temperature_c", "T03.rise_k"},
+            {"C.mean_24h_pc"},
         )
         thermal["ui_page"] = "thermal_detail"
         self.assertEqual(

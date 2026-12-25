@@ -29,7 +29,7 @@ from contract import (
     snapshot,
     write_bin,
 )
-from generate_data import breaker_at, events_for, generate
+from generate_data import active_conditions, breaker_at, events_for, generate
 from package_tools import install, select
 from validate_dataset import validate_manifest
 
@@ -43,7 +43,7 @@ DATA = Path(
 
 
 class ContractTests(unittest.TestCase):
-    def test_three_cable_points_and_persistent_c_phase_alarms(self) -> None:
+    def test_three_cable_points_and_persistent_c_phase_pd_warning(self) -> None:
         self.assertEqual(
             [item["id"] for item in read_json(DATA / "config/inventory.json")["points"]],
             ["T01", "T02", "T03"],
@@ -58,20 +58,35 @@ class ContractTests(unittest.TestCase):
         active = [item for item in alarms if item["id"] in baseline["active_alarm_ids"]]
         self.assertEqual(
             {item["data"]["field"] for item in active},
-            {"T03.temperature_c", "T03.rise_k"},
+            {"C.mean_24h_pc"},
         )
         self.assertEqual(baseline["health"], {"index": 97, "status": "normal"})
-        self.assertEqual({item["data"]["severity"] for item in active}, {"alarm"})
-        for tick in (0, 1, 42, CONFIG.max_tick):
+        self.assertEqual({item["data"]["severity"] for item in active}, {"warning"})
+        self.assertEqual(len(active), 1)
+        self.assertEqual(active[0]["data"]["threshold"], 2000)
+        self.assertTrue(any(item["data"]["status"] == "recovered" for item in alarms))
+        self.assertEqual(
+            [baseline["data"]["pd"][f"{phase}.mean_24h_pc"] for phase in "ABC"],
+            [650, 780, 3100],
+        )
+        for tick in range(CONFIG.max_tick + 1):
             values = snapshot(baseline, CONFIG, tick, "zh-CN")["data"]["thermal"]
             self.assertEqual({name[:3] for name in values}, {"T01", "T02", "T03"})
-            for point in ("T01", "T02"):
+            for point in ("T01", "T02", "T03"):
                 self.assertLess(values[f"{point}.temperature_c"], values[f"{point}.threshold_c"])
-            self.assertGreater(values["T03.temperature_c"], values["T03.threshold_c"])
-            self.assertGreater(
+            self.assertLess(
                 values["T03.rise_k"],
                 values["T03.threshold_c"] - values["T03.ambient_c"],
             )
+            current = snapshot(baseline, CONFIG, tick, "zh-CN")["data"]
+            pd = current["pd"]
+            self.assertEqual(set(active_conditions(current, baseline["mechanical"])),
+                             {"pd_mean_C"})
+            for phase, low, high in (("A", 550, 750), ("B", 680, 880), ("C", 3000, 3500)):
+                self.assertLessEqual(low, pd[f"{phase}.mean_24h_pc"])
+                self.assertLessEqual(pd[f"{phase}.mean_24h_pc"], high)
+                self.assertLessEqual(pd[f"{phase}.mean_24h_pc"], pd[f"{phase}.peak_24h_pc"])
+                self.assertEqual(pd[f"{phase}.type"], 0)
 
     def test_six_calendar_months_and_leap_year(self) -> None:
         self.assertEqual(CONFIG.count, 17568)

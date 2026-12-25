@@ -340,14 +340,14 @@ std::string Runtime::Submit(Request request) {
         if (request.metric.empty())
             request.metric = request.module == "thermal"        ? "temperature_c"
                              : request.module == "environment"  ? "humidity_pct"
-                             : request.module == "pd"           ? "amplitude_pc"
+                             : request.module == "pd"           ? "mean_24h_pc"
                              : request.module == "breaker_state" ? "opening_count"
                              : request.module == "gas"           ? "gas_pressure_p20"
                                                                 : "active_kw";
         if (request.point.empty() && request.module == "thermal")
             request.point = "T03";
         if (request.point.empty() && request.module == "pd")
-            request.point = "B";
+            request.point = "C";
         context_.InheritWindow(request.period, request.from_epoch, request.to_epoch);
     }
     if (request.tool == "get_thermal" && request.point.empty()) {
@@ -468,7 +468,7 @@ void Runtime::Present(const std::string& result, const Request& request, uint32_
         else if (request.tool == "get_gas_pressure_status")
             context_.SetBusiness("gas", "", "gas_pressure_p20");
         else if (request.tool == "get_pd")
-            context_.SetBusiness("pd", request.point.empty() ? "B" : request.point, "amplitude_pc");
+            context_.SetBusiness("pd", request.point.empty() ? "C" : request.point, "mean_24h_pc");
         else if (request.tool == "get_breaker" && request.section == "coils")
             context_.SetBusiness("breaker_state", "", "opening_count");
         else if (request.tool == "get_protection")
@@ -639,11 +639,17 @@ void Runtime::RegisterTools() {
             });
     };
     add("get_overview",
-        "运行总览/overview: health, active alarm summaries, highest temperature and rise, "
+        "运行总览/overview: health, active_warning_count, active_alarm_count, operating_status, "
+        "active event summaries, highest temperature and rise, "
         "positions, "
         "environment, gas pressure, electrical, PD and BMM_RM breaker summaries. "
         "对'设备运行怎么样'等整体状态问题，"
-        "只调用本工具并直接回答；仅在用户明确追问告警或测温详情时调用对应工具。",
+        "只调用本工具并直接回答。严格区分黄色预警warning与红色告警alarm，数值读取本轮数据。"
+        "整柜状态取operating_status（与health.status一致），normal中文读健康、英文读healthy，"
+        "健康指数取health.index。局部预警/告警单独说明，不覆盖整柜健康状态，也不能省略。"
+        "Overall status follows health.status; normal means healthy. Report local warnings "
+        "and alarms separately without replacing the overall health status. "
+        "局放预警建议持续关注该相局放趋势并安排进一步检测；仅在明确追问详情时调用对应工具。",
         {});
     add("get_asset", "电子铭牌及配置/asset: section=nameplate or solution.",
         {std::vector<Property>{String("section", "nameplate")}});
@@ -670,7 +676,9 @@ void Runtime::RegisterTools() {
                                Property("limit", kPropertyTypeInteger, 3, 1, 5)}});
     add("get_pd",
         "局放/partial discharge: phase=A/B/C/all, section=current or prpd_summary; complete "
-        "patterns only on phone.",
+        "patterns only on phone. mean_24h_pc is average PD; mean_warning_threshold_pc and "
+        "phase.mean_status describe yellow warnings, not alarms. Read numbers from current "
+        "results.",
         {std::vector<Property>{String("phase", "all"), String("section", "current")}});
     add("get_protection",
         "保护及电气/protection electrical: section=current or events. No controls or setting "
@@ -681,7 +689,7 @@ void Runtime::RegisterTools() {
     add("get_history",
         "历史/history: module=thermal/environment/electrical/pd/breaker_state/gas; metric uses "
         "schema "
-        "names (temperature_c,humidity_pct,amplitude_pc,active_kw,opening_count,gas_pressure_p20). "
+        "names (temperature_c,humidity_pct,mean_24h_pc,amplitude_pc,active_kw,opening_count,gas_pressure_p20). "
         "points=T01,T02,T03,cable or phase B/ABC for pd. period=24h/7d/30d/3m/6m. Empty "
         "parameters inherit context. Optional aligned UTC epoch strings override period.",
         {std::vector<Property>{String("module"), String("metric"), String("points"),

@@ -420,6 +420,11 @@ def snapshot(
         environment["dew_margin_k"] -= humidity_delta // 3
         pd = result["data"]["pd"]
         for index, phase in enumerate("ABC"):
+            mean_key = f"{phase}.mean_24h_pc"
+            if pd[mean_key] != MISSING:
+                span = 501 if phase == "C" and pd[mean_key] > 2000 else 201
+                delta = (tick * 7 + (index + 1) * 13 + config.seed) % span - 100
+                pd[mean_key] += delta
             amplitude_key = f"{phase}.amplitude_pc"
             noise_key = f"{phase}.noise_pc"
             repetition_key = f"{phase}.repetition_hz"

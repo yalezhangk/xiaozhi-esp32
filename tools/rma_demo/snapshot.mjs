@@ -29,6 +29,10 @@ export function snapshot(baseline, config, tick, language) {
     environment.dew_margin_k -= dewDelta;
     const pd = result.data.pd;
     for (const [index, phase] of [..."ABC"].entries()) {
+      const meanKey = `${phase}.mean_24h_pc`;
+      if (pd[meanKey] !== -2147483648) {
+        pd[meanKey] += (tick * 7 + (index + 1) * 13 + config.seed) % (phase === "C" && pd[meanKey] > 2000 ? 501 : 201) - 100;
+      }
       const amplitudeKey = `${phase}.amplitude_pc`;
       const noiseKey = `${phase}.noise_pc`;
       const repetitionKey = `${phase}.repetition_hz`;

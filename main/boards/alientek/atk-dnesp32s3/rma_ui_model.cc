@@ -252,7 +252,9 @@ void UiModel::Accept(const std::string& result, const std::string& display_langu
         if (module.empty())
             module = metric == "ambient_c" || metric == "humidity_pct" ? "environment"
                      : metric == "opening_count" ? "breaker_state"
-                     : metric == "amplitude_pc" ? "pd"
+                     : metric == "amplitude_pc" || metric == "mean_24h_pc" ||
+                               metric == "peak_24h_pc"
+                         ? "pd"
                      : metric == "active_kw" ? "electrical"
                      : metric == "gas_pressure_p20" || metric == "gas_pressure" ||
                                metric == "gas_temperature" || metric == "gas_density" ||
