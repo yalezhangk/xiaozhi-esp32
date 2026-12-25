@@ -246,7 +246,7 @@ void UiView::ShowStandby(bool listening, bool online, bool english, const lv_fon
     set_text(standby_hint_, listening ? (english ? "AWAKE" : "已唤醒")
                                    : (english ? "Say the wake word" : "请说唤醒词"));
     set_text(standby_title_, listening ? (english ? "I'm here. Go ahead." : "我在，请讲")
-                                    : (english ? "Hello, Baiying" : "你好，百应"));
+                                    : (english ? "Ni hao, Baiying" : "你好，百应"));
     set_text(standby_tagline_, english ? "Smart PIX assistant" : "AI 智能运维助手");
     set_text(standby_footer_, listening ? (english ? "Listening" : "正在聆听")
                                      : (english ? "Waiting to wake" : "等待唤醒"));
