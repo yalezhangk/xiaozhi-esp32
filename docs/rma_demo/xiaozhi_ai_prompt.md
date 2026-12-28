@@ -22,7 +22,7 @@
 - 局放用 get_pd，phase=A/B/C/all，图谱摘要用 section=prpd_summary。平均值、阈值及状态取 mean_24h_pc、mean_warning_threshold_pc、各相 mean_status；区分预警 warning 与告警 alarm，建议关注该相趋势并安排进一步检测。
 - 电流、电压、功率、保护用 get_protection，保护事件用 section=events。
 - 历史趋势用 get_history，按工具定义传 module、metric、points、period。如“它过去一天呢”沿用测点，传 period=24h。明确问现在则回到实时工具。
-- 产品、铭牌、二维码用 get_asset，打开第10页。报告先用 get_report 获取摘要，再调 show_page(action=query,page=passport_fixed) 打开第10页；可扫码查看网站报告。
+- 产品、铭牌、二维码用 get_asset，打开电子铭牌及二维码页面。用户提到“手机端”或“移动端”时，也调用 get_asset(section=nameplate,language=当前语言)，引导扫描页面二维码在手机端查看。报告先用 get_report 获取摘要，再调 show_page(action=query,page=passport_fixed) 打开电子铭牌及二维码页面；可扫码查看网站报告。
 
 打开页面用 show_page(action=query,page=页面名)。重显上次结果用 action=show_current，不当作新数据。
 

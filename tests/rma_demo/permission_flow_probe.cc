@@ -99,6 +99,7 @@ struct RmaPhase0Display {
     void PermissionTick();
     void FinishPermissionFlow();
     void HandleVoiceState(DeviceState state);
+    bool IsPermissionFlowActive() const { return permission_active_ || nameplate_audio_active_; }
     void CancelBusinessTimer() { business_deadline_us_ = 0; }
     void Home() {
         ++homes;
@@ -133,6 +134,14 @@ void queued(RmaPhase0Display& d, bool result) {
 }
 int main() {
     auto& app = Application::GetInstance();
+    {
+        RmaPhase0Display d;
+        d.nameplate_audio_active_ = true;
+        d.voice_session_active_ = true;
+        assert(!d.StartPermissionFlow());
+        d.HandleVoiceState(kDeviceStateIdle);
+        assert(d.voice_session_active_ && d.runtime_->ends == 0);
+    }
     {
         Audio audio;
         assert(audio.IsPlaybackIdle());

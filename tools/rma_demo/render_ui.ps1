@@ -64,6 +64,9 @@ try {
         @('history','history','history'), @('history_three','history_three','history'),
         @('loading','loading','history'), @('passport_unconfigured','history','passport'),
         @('qr_test','qr_test','passport'),
+        @('permission_overview','overview','permission-from-overview'),
+        @('permission_thermal','thermal','permission-from-thermal'),
+        @('permission_passport','qr_test','permission-from-passport'),
         @('fallback_asset','fallback_asset','asset'),
         @('fallback_environment','fallback_environment','environment')
     )
@@ -100,6 +103,12 @@ try {
             $rmaImage = [System.Drawing.Image]::FromFile($rmaStem + '.bmp')
             try { $rmaImage.Save($rmaStem + '.png', [System.Drawing.Imaging.ImageFormat]::Png) }
             finally { $rmaImage.Dispose() }
+        }
+        $rmaPermissionReference = (Get-FileHash (Join-Path $rmaOutput "permission_overview-$rmaLanguage.bmp")).Hash
+        foreach ($rmaPrevious in @('thermal','passport')) {
+            if ((Get-FileHash (Join-Path $rmaOutput "permission_$rmaPrevious-$rmaLanguage.bmp")).Hash -ne $rmaPermissionReference) {
+                throw "Permission preview retains previous page widgets: $rmaPrevious/$rmaLanguage"
+            }
         }
     }
     Write-Output "PASS: $($rmaCases.Count * 2) real LVGL previews saved to $rmaOutput; confirmed fixed HTTP entry renders QR"

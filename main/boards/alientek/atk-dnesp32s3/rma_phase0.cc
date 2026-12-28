@@ -15,6 +15,8 @@ extern const char permission_checking_start[] asm("_binary_permission_checking_o
 extern const char permission_checking_end[] asm("_binary_permission_checking_ogg_end");
 extern const char permission_unregistered_start[] asm("_binary_permission_unregistered_ogg_start");
 extern const char permission_unregistered_end[] asm("_binary_permission_unregistered_ogg_end");
+extern const char nameplate_auto_start[] asm("_binary_nameplate_auto_ogg_start");
+extern const char nameplate_auto_end[] asm("_binary_nameplate_auto_ogg_end");
 
 namespace {
 constexpr int kPreviewFramePeriodMs = 100;
@@ -40,9 +42,9 @@ RmaPhase0Display::~RmaPhase0Display() {
         esp_timer_delete(permission_timer_);
     }
     // Board displays live for the firmware lifetime; synchronize teardown for owned tasks.
-    if (audio_task_running_)
+    if (audio_task_running_ || nameplate_audio_task_running_)
         Application::GetInstance().GetAudioService().ResetDecoder();
-    while (preview_running_ || audio_task_running_)
+    while (preview_running_ || audio_task_running_ || nameplate_audio_task_running_)
         vTaskDelay(pdMS_TO_TICKS(10));
 }
 
@@ -101,28 +103,22 @@ void RmaPhase0Display::SetupUI() {
     esp_timer_create_args_t business_timer{};
     business_timer.callback = [](void* context) {
         auto display = static_cast<RmaPhase0Display*>(context);
+        if (display->business_tick_pending_.exchange(true))
+            return;
         const auto generation = display->business_timer_generation_.load();
         const auto deadline = display->business_deadline_us_.load();
-        Application::GetInstance().Schedule([display, generation, deadline]() {
-            if (generation != display->business_timer_generation_.load() || deadline == 0 ||
-                deadline != display->business_deadline_us_.load() ||
-                esp_timer_get_time() < deadline)
-                return;
-            if (Application::GetInstance().GetDeviceState() == kDeviceStateSpeaking) {
-                display->RestartBusinessTimer();
-                return;
-            }
-            ESP_LOGI("RmaUI", "Business page timer expired");
-            display->business_timer_generation_++;
-            display->business_deadline_us_ = 0;
-            if (Application::GetInstance().GetDeviceState() != kDeviceStateIdle &&
-                display->voice_session_active_) {
-                ESP_LOGI("RmaUI", "Return to home page");
-                display->Home();
-            } else {
-                display->ShowStandby(false);
-            }
-        });
+        Application::GetInstance().Schedule(
+            [display, generation, deadline, alive = display->permission_alive_]() {
+                if (!*alive)
+                    return;
+                display->business_tick_pending_ = false;
+                if (generation != display->business_timer_generation_.load() ||
+                    deadline != display->business_deadline_us_.load() ||
+                    (!display->nameplate_audio_active_ &&
+                     (deadline == 0 || esp_timer_get_time() < deadline)))
+                    return;
+                display->BusinessTimerTick();
+            });
     };
     business_timer.arg = this;
     business_timer.name = "rma_business";
@@ -150,13 +146,15 @@ void RmaPhase0Display::SetupUI() {
     state_listener_id_ = Application::GetInstance().AddDeviceStateListener(
         [this](DeviceState, DeviceState state) {
             if (state == kDeviceStateIdle || state == kDeviceStateListening)
-                Application::GetInstance().Schedule(
-                    [this, state]() { HandleVoiceState(state); });
+                Application::GetInstance().Schedule([this, state, alive = permission_alive_]() {
+                    if (*alive && !nameplate_audio_active_)
+                        HandleVoiceState(state);
+                });
         });
 }
 
 void RmaPhase0Display::HandleVoiceState(DeviceState state) {
-    if (permission_active_)
+    if (IsPermissionFlowActive())
         return;
     if (permission_home_pending_ && state == kDeviceStateIdle)
         return;
@@ -164,13 +162,13 @@ void RmaPhase0Display::HandleVoiceState(DeviceState state) {
         ESP_LOGI("RmaUI", "Voice session ended");
         voice_session_active_ = false;
         manual_navigation_ = false;
-        const bool keep_business_page = business_deadline_us_.load() != 0;
-        if (!keep_business_page)
-            CancelBusinessTimer();
-        if (runtime_ && !model_.loading)
+        CancelBusinessTimer();
+        if (runtime_)
             runtime_->EndSession();
-        if (!model_.loading && !keep_business_page)
-            ShowStandby(false);
+        model_.loading = false;
+        thinking_ = false;
+        listening_hint_until_us_ = 0;
+        ShowStandby(false);
     } else if (state == kDeviceStateListening && !voice_session_active_) {
         voice_session_active_ = true;
         if (!permission_home_pending_)
@@ -186,7 +184,7 @@ void RmaPhase0Display::HandleVoiceState(DeviceState state) {
 }
 
 void RmaPhase0Display::SetStatus(const char* status) {
-    if (permission_active_)
+    if (IsPermissionFlowActive())
         return;
     const auto state = Application::GetInstance().GetDeviceState();
     if (!BusinessAllowed())
@@ -225,13 +223,17 @@ void RmaPhase0Display::SetStatus(const char* status) {
 }
 
 void RmaPhase0Display::ShowListeningReadyHint() {
+    if (IsPermissionFlowActive())
+        return;
+    if (business_deadline_us_.load() != 0)
+        RestartBusinessTimer();
     listening_hint_until_us_ = esp_timer_get_time() + 2000000;
     ESP_LOGI("RmaUI", "Listening ready after wake-word interrupt");
     UpdateStatusBar(true);
 }
 
 void RmaPhase0Display::ShowNotification(const char* notification, int duration_ms) {
-    if (permission_active_)
+    if (IsPermissionFlowActive())
         return;
     SpiLcdDisplay::ShowNotification(notification, duration_ms);
     notification_until_us_ = esp_timer_get_time() + static_cast<int64_t>(duration_ms) * 1000;
@@ -290,12 +292,14 @@ void RmaPhase0Display::SetTheme(Theme* theme) {
 }
 
 void RmaPhase0Display::SetChatMessage(const char* role, const char* content) {
-    if (permission_active_)
+    if (IsPermissionFlowActive())
         return;
     if (runtime_ && role && content) {
         if (std::strcmp(role, "user") == 0 && content[0])
             manual_navigation_ = false;
         if (std::strcmp(role, "user") == 0 && content[0]) {
+            if (business_deadline_us_.load() != 0)
+                RestartBusinessTimer();
             listening_hint_until_us_ = 0;
             runtime_->BeginTurn();
             runtime_->ObserveUserSpeech(content);
@@ -341,7 +345,10 @@ void RmaPhase0Display::Render(const std::string& result, const std::string& lang
     if (permission_active_)
         return;
     CJsonUniquePtr parsed(cJSON_Parse(result.c_str()));
-    const bool awaiting_voice_result = model_.loading && !voice_session_active_;
+    // Allow only the nameplate navigation result during the exclusive guide.
+    const auto page = rma_demo::Text(parsed.get(), "ui_page");
+    if (nameplate_audio_active_ && page != "passport" && page != "passport_fixed")
+        return;
     const bool business_result = business_query && rma_demo::Text(parsed.get(), "status") == "ok" &&
                                  !rma_demo::Text(parsed.get(), "ui_page").empty();
     const auto previous_page = model_.page;
@@ -349,14 +356,12 @@ void RmaPhase0Display::Render(const std::string& result, const std::string& lang
     model_.Accept(result, language);
     const bool language_refresh = model_.page == previous_page &&
                                   model_.language != previous_language;
-    if (manual_navigation_ || ((voice_session_active_ || awaiting_voice_result) &&
-                               (business_result || language_refresh))) {
+    // Startup/background queries update the model without opening business UI.
+    if (manual_navigation_ || (voice_session_active_ && (business_result || language_refresh))) {
         if (business_result && !manual_navigation_)
             RestartBusinessTimer();
         Draw();
-    } else if (awaiting_voice_result && rma_demo::Text(parsed.get(), "status") != "pending") {
-        if (runtime_)
-            runtime_->EndSession();
+    } else if (!voice_session_active_) {
         ShowStandby(false);
     }
     ESP_LOGI("RmaUI", "page=%s language=%s loading=%d", rma_demo::PageName(model_.page),
@@ -364,7 +369,7 @@ void RmaPhase0Display::Render(const std::string& result, const std::string& lang
 }
 
 void RmaPhase0Display::Open(rma_demo::Page page) {
-    if (!runtime_ || permission_active_)
+    if (!runtime_ || IsPermissionFlowActive())
         return;
     CancelBusinessTimer();
     manual_navigation_ = true;
@@ -375,7 +380,7 @@ void RmaPhase0Display::Open(rma_demo::Page page) {
 }
 
 void RmaPhase0Display::Navigate(int direction) {
-    if (BusinessAllowed())
+    if (BusinessAllowed() && !IsPermissionFlowActive())
         Open(model_.Step(direction));
 }
 
@@ -383,7 +388,7 @@ void RmaPhase0Display::Home() { Open(rma_demo::Page::Overview); }
 
 void RmaPhase0Display::ShowStandby(bool listening) {
     DisplayLockGuard lock(this);
-    if (!lock || !view_.Created() || permission_active_ || permission_home_pending_)
+    if (!lock || !view_.Created() || IsPermissionFlowActive() || permission_home_pending_)
         return;
     view_.ShowStandby(listening, Application::GetInstance().IsVoiceServiceConnected(),
                       model_.language == "en",
@@ -413,7 +418,86 @@ void RmaPhase0Display::RestartBusinessTimer() {
         business_deadline_us_ = 0;
 }
 
+void RmaPhase0Display::BusinessTimerTick() {
+    auto& app = Application::GetInstance();
+    auto& audio = app.GetAudioService();
+    const auto state = app.GetDeviceState();
+    if (nameplate_audio_active_) {
+        if (nameplate_audio_task_running_ || !audio.IsPlaybackIdle())
+            return;
+        nameplate_audio_active_ = false;
+        CancelBusinessTimer();
+        ESP_LOGI("RmaUI", "Nameplate local guide drained");
+        if (state == kDeviceStateSpeaking && app.IsVoiceServiceConnected()) {
+            if (app.SetDeviceState(kDeviceStateListening))
+                return;
+            ESP_LOGW("RmaUI", "Could not restore listening after local guide");
+        }
+        // Never reopen an ended/disconnected voice session.
+        audio.EnableVoiceProcessing(false);
+        if (app.GetDeviceState() != kDeviceStateIdle)
+            app.SetDeviceState(kDeviceStateIdle);
+        audio.EnableWakeWordDetection(true);
+        HandleVoiceState(kDeviceStateIdle);
+        return;
+    }
+    if (permission_active_ || !voice_session_active_ ||
+        (state != kDeviceStateSpeaking && state != kDeviceStateListening)) {
+        CancelBusinessTimer();
+        return;
+    }
+    if (state == kDeviceStateSpeaking || !audio.IsPlaybackIdle() || app.IsVoiceDetected()) {
+        // Poll only until activity drains; do not add another full 30 seconds.
+        if (!esp_timer_is_active(business_timer_) &&
+            esp_timer_start_periodic(business_timer_, 20000) != ESP_OK) {
+            ESP_LOGE("RmaUI", "Business playback wait timer unavailable");
+            CancelBusinessTimer();
+        }
+        return;
+    }
+    CancelBusinessTimer();
+    if (model_.page == rma_demo::Page::Passport)
+        return;
+    ESP_LOGI("RmaUI", "Business page expired; open RMA nameplate");
+    Open(rma_demo::Page::Passport);
+    StartNameplateAudio();
+}
+
+void RmaPhase0Display::StartNameplateAudio() {
+    if (!business_timer_ || IsPermissionFlowActive() || nameplate_audio_task_running_ ||
+        esp_timer_start_periodic(business_timer_, 20000) != ESP_OK) {
+        ESP_LOGE("RmaUI", "Nameplate guide unavailable; page remains visible");
+        return;
+    }
+    auto& app = Application::GetInstance();
+    auto& audio = app.GetAudioService();
+    nameplate_audio_active_ = true;
+    if (!app.SetDeviceState(kDeviceStateSpeaking)) {
+        nameplate_audio_active_ = false;
+        CancelBusinessTimer();
+        return;
+    }
+    audio.EnableVoiceProcessing(false);
+    audio.EnableWakeWordDetection(false);
+    nameplate_audio_task_running_ = true;
+    if (xTaskCreate(NameplateAudioTask, "RMA_NAMEPLATE_AUDIO", 6144, this, 4, nullptr) != pdPASS) {
+        nameplate_audio_task_running_ = false;
+        ESP_LOGE("RmaUI", "Nameplate audio task creation failed");
+        BusinessTimerTick();
+    }
+}
+
+void RmaPhase0Display::NameplateAudioTask(void* context) {
+    auto* display = static_cast<RmaPhase0Display*>(context);
+    Application::GetInstance().PlaySound(
+        std::string_view(nameplate_auto_start, nameplate_auto_end - nameplate_auto_start));
+    display->nameplate_audio_task_running_ = false;
+    vTaskDelete(nullptr);
+}
+
 bool RmaPhase0Display::StartPermissionFlow() {
+    if (nameplate_audio_active_)
+        return false;
     if (permission_active_)
         return true;
     if (!permission_timer_ || !view_.Created())

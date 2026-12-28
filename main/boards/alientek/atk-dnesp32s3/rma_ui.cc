@@ -182,6 +182,15 @@ void UiView::Create(lv_obj_t* parent) {
 void UiView::ShowPermission(const lv_font_t* text_font) {
     HideStandby();
     Hide(false);
+    // Camera preview owns the complete business area below the brand/status header.
+    lv_obj_add_flag(title_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(unit_label_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(body_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(overview_, LV_OBJ_FLAG_HIDDEN);
+    for (auto dot : page_dots_)
+        lv_obj_add_flag(dot, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_pos(ai_label_, 170, 3);
+    lv_obj_set_width(ai_label_, 110);
     lv_obj_remove_flag(header_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_style_text_font(permission_status_, text_font, 0);
     lv_obj_set_style_transform_pivot_x(permission_status_, 152, 0);
@@ -190,6 +199,7 @@ void UiView::ShowPermission(const lv_font_t* text_font) {
     lv_obj_set_style_text_color(permission_status_, lv_color_hex(0x3DCD58), 0);
     lv_obj_remove_flag(permission_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(permission_);
+    UpdateHeader(kDeviceStateIdle, false, nullptr, nullptr, text_font);
 }
 
 void UiView::SetPermissionResult(bool camera_unavailable) {
@@ -275,7 +285,11 @@ void UiView::UpdateHeader(DeviceState state, bool thinking, const char* network_
         return;
     const char* text = en_ ? "OFFLINE" : "离线";
     switch (state) {
-        case kDeviceStateIdle: text = en_ ? "AI ONLINE" : "AI 在线"; break;
+        case kDeviceStateIdle:
+            text = permission_ && !lv_obj_has_flag(permission_, LV_OBJ_FLAG_HIDDEN)
+                       ? (en_ ? "AI ONLINE" : "AI在线")
+                       : (en_ ? "WAITING" : "待唤醒");
+            break;
         case kDeviceStateListening: text = en_ ? "LISTENING" : "聆听中"; break;
         case kDeviceStateConnecting:
         case kDeviceStateActivating: text = en_ ? "CONNECTING" : "连接中"; break;
@@ -447,6 +461,8 @@ void UiView::Show(const UiModel& model, const cJSON* result, const lv_font_t* te
     font_ = en_ ? &lv_font_montserrat_14 : text_font;
     lv_obj_set_style_text_font(title_, font_, 0);
     const bool passport = model.page == Page::Passport;
+    lv_obj_set_pos(ai_label_, passport ? 216 : 170, 3);
+    lv_obj_set_width(ai_label_, passport ? 100 : 110);
     lv_obj_set_style_bg_color(root_, lv_color_hex(passport ? 0x0C1921 : 0x080F13), 0);
     lv_obj_set_pos(title_, passport ? 0 : 10, passport ? 0 : 8);
     lv_obj_set_size(title_, passport ? 320 : 300, passport ? 24 : LV_SIZE_CONTENT);
@@ -538,7 +554,8 @@ void UiView::Show(const UiModel& model, const cJSON* result, const lv_font_t* te
                    : model.page == Page::History  ? Word::Thermal
                    : model.page == Page::Passport ? Word::Passport
                                                   : Word::Summary;
-    lv_label_set_text(title_, passport ? (en_ ? "Nameplate" : "电子铭牌") : Tr(heading, en_));
+    lv_label_set_text(
+        title_, passport ? (en_ ? "Nameplate & QR Code" : "铭牌及二维码") : Tr(heading, en_));
     const char* business_title = nullptr;
     switch (model.page) {
         case Page::Environment:

@@ -39,6 +39,17 @@ std::vector<uint8_t> Read(const char* path) {
     std::ifstream stream(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
 }
+bool HasVisibleText(lv_obj_t* object, const char* text) {
+    if (lv_obj_has_flag(object, LV_OBJ_FLAG_HIDDEN))
+        return false;
+    if (lv_obj_check_type(object, &lv_label_class) &&
+        std::string(lv_label_get_text(object)) == text)
+        return true;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(object); ++i)
+        if (HasVisibleText(lv_obj_get_child(object, i), text))
+            return true;
+    return false;
+}
 void U32(std::ofstream& stream, uint32_t value) {
     for (int i = 0; i < 4; ++i)
         stream.put(static_cast<char>(value >> (i * 8)));
@@ -91,6 +102,11 @@ int main(int argc, char** argv) {
     rma_demo::Page selected;
     const bool standby = page_name == "standby";
     const bool permission = page_name.starts_with("permission");
+    if (page_name.starts_with("permission-from-")) {
+        if (!rma_demo::ParsePage(page_name.substr(16), selected))
+            return 11;
+        model.Select(selected);
+    }
     if (!standby && !permission && !rma_demo::ParsePage(page_name, selected))
         return 6;
     if (!standby && !permission && model.page != selected)
@@ -107,11 +123,19 @@ int main(int argc, char** argv) {
     view.Show(model, payload.get(), &font);
     view.UpdateHeader(kDeviceStateIdle, false, MATERIAL_SYMBOLS_WIFI,
                       &font_material_symbols_20_4, &font);
+    if (!HasVisibleText(lv_screen_active(), model.language == "en" ? "WAITING" : "待唤醒"))
+        return 12;
     if (standby)
         view.ShowStandby(false, true, model.language == "en", &font,
                          &font_material_symbols_20_4);
     if (permission) {
         view.ShowPermission(&font);
+        if (!HasVisibleText(lv_screen_active(), model.language == "en" ? "AI ONLINE" : "AI在线"))
+            return 13;
+        if (HasVisibleText(lv_screen_active(), "Nameplate & QR Code") ||
+            HasVisibleText(lv_screen_active(), "电子铭牌及二维码") ||
+            HasVisibleText(lv_screen_active(), "°C"))
+            return 14;
         view.SetPermissionFrame(std::make_unique<PreviewImage>(released));
         view.SetPermissionFrame(std::make_unique<PreviewImage>(released));
         if (released != 1)

@@ -5,8 +5,8 @@
 #include <vector>
 #include "ogg_demuxer.h"
 int main(int argc, char** argv) {
-    assert(argc == 3);
-    const int expected_ms[] = {6540, 4560};
+    assert(argc == 4);
+    const int expected_ms[] = {6540, 4560, 4020};
     for (int i = 1; i < argc; ++i) {
         std::ifstream input(argv[i], std::ios::binary);
         std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(input), {}};

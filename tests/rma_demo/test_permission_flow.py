@@ -118,6 +118,7 @@ class PermissionFlowTests(unittest.TestCase):
                     str(executable),
                     str(resources / "permission_checking.ogg"),
                     str(resources / "permission_unregistered.ogg"),
+                    str(BOARD / "nameplate_auto.ogg"),
                 ],
                 capture_output=True, text=True,
             )
