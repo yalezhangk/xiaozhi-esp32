@@ -65,7 +65,6 @@ private:
     lv_obj_t* standby_tagline_ = nullptr;
     lv_obj_t* standby_footer_ = nullptr;
     const lv_font_t* standby_text_font_ = nullptr;
-    const lv_font_t* standby_icon_font_ = nullptr;
     lv_obj_t* title_ = nullptr;
     lv_obj_t* unit_label_ = nullptr;
     lv_obj_t* body_ = nullptr;

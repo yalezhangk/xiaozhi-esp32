@@ -137,16 +137,45 @@ void UiView::Create(lv_obj_t* parent) {
     standby_status_ = label("AI 离线", 214, 6, 98, 0xA9B9BE);
     auto ring = lv_obj_create(standby_);
     Plain(ring);
-    lv_obj_set_pos(ring, 130, 33);
-    lv_obj_set_size(ring, 60, 60);
+    lv_obj_set_pos(ring, 120, 30);
+    lv_obj_set_size(ring, 80, 80);
     lv_obj_set_style_radius(ring, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_border_width(ring, 2, 0);
     lv_obj_set_style_border_color(ring, lv_color_hex(0x3DCD58), 0);
-    auto mic = label(MATERIAL_SYMBOLS_MIC, 138, 40, 44, 0x3DCD58);
-    (void)mic;
-    standby_hint_ = label("请说唤醒词", 8, 102, 304, 0xA9B9BE);
-    standby_title_ = label("你好，百应", 20, 126, 280, 0xF4F7F6);
-    standby_tagline_ = label("AI 智能运维助手", 20, 176, 280, 0x3DCD58);
+    // Draw at native size: font bearings must not shift the microphone off-center.
+    auto mic = lv_obj_create(standby_);
+    Plain(mic);
+    lv_obj_set_pos(mic, 141, 46);
+    lv_obj_set_size(mic, 38, 48);
+    auto capsule = lv_obj_create(mic);
+    Plain(capsule);
+    lv_obj_set_pos(capsule, 9, 0);
+    lv_obj_set_size(capsule, 20, 32);
+    lv_obj_set_style_radius(capsule, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_border_width(capsule, 3, 0);
+    lv_obj_set_style_border_color(capsule, lv_color_hex(0x3DCD58), 0);
+    auto cradle = lv_arc_create(mic);
+    lv_obj_remove_style_all(cradle);
+    lv_obj_remove_flag(cradle, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_pos(cradle, 0, 3);
+    lv_obj_set_size(cradle, 38, 38);
+    lv_arc_set_bg_angles(cradle, 0, 180);
+    lv_obj_set_style_arc_width(cradle, 3, LV_PART_MAIN);
+    lv_obj_set_style_arc_color(cradle, lv_color_hex(0x3DCD58), LV_PART_MAIN);
+    lv_obj_set_style_arc_rounded(cradle, true, LV_PART_MAIN);
+    lv_obj_set_style_arc_opa(cradle, LV_OPA_TRANSP, LV_PART_INDICATOR);
+    for (int i = 0; i < 2; ++i) {
+        auto support = lv_obj_create(mic);
+        Plain(support);
+        lv_obj_set_pos(support, i == 0 ? 17 : 9, i == 0 ? 39 : 45);
+        lv_obj_set_size(support, i == 0 ? 4 : 20, i == 0 ? 8 : 3);
+        lv_obj_set_style_radius(support, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(support, lv_color_hex(0x3DCD58), 0);
+        lv_obj_set_style_bg_opa(support, LV_OPA_COVER, 0);
+    }
+    standby_hint_ = label("请说唤醒词", 8, 118, 304, 0xA9B9BE);
+    standby_title_ = label("你好，百应", 20, 142, 280, 0xF4F7F6);
+    standby_tagline_ = label("AI 智能运维助手", 20, 184, 280, 0x3DCD58);
     standby_footer_ = label("等待唤醒", 85, 213, 150, 0xA9B9BE);
     lv_obj_add_flag(standby_, LV_OBJ_FLAG_HIDDEN);
 
@@ -257,7 +286,7 @@ void UiView::ShowStandby(bool listening, bool online, bool english, const lv_fon
                                      : (english ? "Waiting to wake" : "等待唤醒"));
 }
 
-void UiView::UpdateStandbyFonts(const lv_font_t* text_font, const lv_font_t* icon_font) {
+void UiView::UpdateStandbyFonts(const lv_font_t* text_font, const lv_font_t*) {
     if (!standby_)
         return;
     if (standby_text_font_ != text_font) {
@@ -266,10 +295,6 @@ void UiView::UpdateStandbyFonts(const lv_font_t* text_font, const lv_font_t* ico
         lv_obj_set_style_transform_pivot_x(standby_title_, 140, 0);
         lv_obj_set_style_transform_scale(standby_title_, 384, 0);
         standby_text_font_ = text_font;
-    }
-    if (standby_icon_font_ != icon_font) {
-        lv_obj_set_style_text_font(lv_obj_get_child(standby_, 3), icon_font, 0);
-        standby_icon_font_ = icon_font;
     }
 }
 
