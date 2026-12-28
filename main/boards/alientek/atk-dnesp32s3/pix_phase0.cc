@@ -15,6 +15,8 @@ extern const char permission_checking_start[] asm("_binary_permission_checking_o
 extern const char permission_checking_end[] asm("_binary_permission_checking_ogg_end");
 extern const char permission_unregistered_start[] asm("_binary_permission_unregistered_ogg_start");
 extern const char permission_unregistered_end[] asm("_binary_permission_unregistered_ogg_end");
+extern const char nameplate_auto_start[] asm("_binary_nameplate_auto_ogg_start");
+extern const char nameplate_auto_end[] asm("_binary_nameplate_auto_ogg_end");
 
 namespace {
 // Normal transitions follow playback completion; only stalled flows use this timeout.
@@ -93,27 +95,18 @@ void PixPhase0Display::SetupUI() {
     esp_timer_create_args_t business_timer{};
     business_timer.callback = [](void* context) {
         auto display = static_cast<PixPhase0Display*>(context);
+        if (display->business_tick_pending_.exchange(true))
+            return;
         const auto generation = display->business_timer_generation_.load();
         const auto deadline = display->business_deadline_us_.load();
         Application::GetInstance().Schedule([display, generation, deadline]() {
-            if (generation != display->business_timer_generation_.load() || deadline == 0 ||
+            display->business_tick_pending_ = false;
+            if (generation != display->business_timer_generation_.load() ||
                 deadline != display->business_deadline_us_.load() ||
-                esp_timer_get_time() < deadline)
+                (!display->nameplate_audio_active_ &&
+                 (deadline == 0 || esp_timer_get_time() < deadline)))
                 return;
-            if (Application::GetInstance().GetDeviceState() == kDeviceStateSpeaking) {
-                display->RestartBusinessTimer();
-                return;
-            }
-            ESP_LOGI("PixUI", "Business page timer expired");
-            display->business_timer_generation_++;
-            display->business_deadline_us_ = 0;
-            if (Application::GetInstance().GetDeviceState() != kDeviceStateIdle &&
-                display->voice_session_active_) {
-                ESP_LOGI("PixUI", "Return to home page");
-                display->Home();
-            } else {
-                display->ShowStandby(false);
-            }
+            display->BusinessTimerTick();
         });
     };
     business_timer.arg = this;
@@ -140,7 +133,10 @@ void PixPhase0Display::SetupUI() {
         [this](DeviceState, DeviceState state) {
             if (state == kDeviceStateIdle || state == kDeviceStateListening)
                 Application::GetInstance().Schedule(
-                    [this, state]() { HandleVoiceState(state); });
+                    [this, state]() {
+                        if (!nameplate_audio_active_)
+                            HandleVoiceState(state);
+                    });
         });
 }
 
@@ -151,13 +147,12 @@ void PixPhase0Display::HandleVoiceState(DeviceState state) {
         ESP_LOGI("PixUI", "Voice session ended");
         voice_session_active_ = false;
         manual_navigation_ = false;
-        const bool keep_business_page = business_deadline_us_.load() != 0;
-        if (!keep_business_page)
-            CancelBusinessTimer();
-        if (runtime_ && !model_.loading)
+        CancelBusinessTimer();
+        // Session exit takes priority over page retention and unfinished queries.
+        if (runtime_)
             runtime_->EndSession();
-        if (!model_.loading && !keep_business_page)
-            ShowStandby(false);
+        model_.loading = false;
+        ShowStandby(false);
     } else if (state == kDeviceStateListening && !voice_session_active_) {
         voice_session_active_ = true;
         if (!permission_home_pending_)
@@ -212,6 +207,8 @@ void PixPhase0Display::SetStatus(const char* status) {
 }
 
 void PixPhase0Display::ShowListeningReadyHint() {
+    if (business_deadline_us_.load() != 0)
+        RestartBusinessTimer();
     listening_hint_until_us_ = esp_timer_get_time() + 2000000;
     ESP_LOGI("PixUI", "Listening ready after wake-word interrupt");
     UpdateStatusBar(true);
@@ -277,12 +274,15 @@ void PixPhase0Display::SetTheme(Theme* theme) {
 }
 
 void PixPhase0Display::SetChatMessage(const char* role, const char* content) {
-    if (permission_active_)
+    if (IsPermissionFlowActive())
         return;
     if (runtime_ && role && content) {
         if (std::strcmp(role, "user") == 0 && content[0])
             manual_navigation_ = false;
         if (std::strcmp(role, "user") == 0 && content[0]) {
+            // Follow-up replies may reuse the current page without another business result.
+            if (business_deadline_us_.load() != 0)
+                RestartBusinessTimer();
             listening_hint_until_us_ = 0;
             runtime_->BeginTurn();
             runtime_->ObserveUserSpeech(content);
@@ -328,22 +328,19 @@ void PixPhase0Display::Render(const std::string& result, const std::string& lang
     if (permission_active_)
         return;
     CJsonUniquePtr parsed(cJSON_Parse(result.c_str()));
-    const bool awaiting_voice_result = model_.loading && !voice_session_active_;
     const bool business_result = business_query && pix_demo::Text(parsed.get(), "status") == "ok" &&
                                  !pix_demo::Text(parsed.get(), "ui_page").empty();
     const auto previous_page = model_.page;
     const auto previous_language = model_.language;
     model_.Accept(result, language);
-    const bool language_refresh = model_.page == previous_page &&
-                                  model_.language != previous_language;
-    if (manual_navigation_ || ((voice_session_active_ || awaiting_voice_result) &&
-                               (business_result || language_refresh))) {
+    const bool language_refresh =
+        model_.page == previous_page && model_.language != previous_language;
+    // Background startup queries must not open a business page or start its timer.
+    if (manual_navigation_ || (voice_session_active_ && (business_result || language_refresh))) {
         if (business_result && !manual_navigation_)
             RestartBusinessTimer();
         Draw();
-    } else if (awaiting_voice_result && pix_demo::Text(parsed.get(), "status") != "pending") {
-        if (runtime_)
-            runtime_->EndSession();
+    } else if (!voice_session_active_) {
         ShowStandby(false);
     }
     ESP_LOGI("PixUI", "page=%s language=%s loading=%d", pix_demo::PageName(model_.page),
@@ -351,7 +348,7 @@ void PixPhase0Display::Render(const std::string& result, const std::string& lang
 }
 
 void PixPhase0Display::Open(pix_demo::Page page) {
-    if (!runtime_ || permission_active_)
+    if (!runtime_ || IsPermissionFlowActive())
         return;
     CancelBusinessTimer();
     manual_navigation_ = true;
@@ -400,7 +397,84 @@ void PixPhase0Display::RestartBusinessTimer() {
         business_deadline_us_ = 0;
 }
 
+void PixPhase0Display::BusinessTimerTick() {
+    auto& app = Application::GetInstance();
+    auto& audio = app.GetAudioService();
+    const auto state = app.GetDeviceState();
+    if (nameplate_audio_active_) {
+        if (nameplate_audio_task_running_ || !audio.IsPlaybackIdle())
+            return;
+        nameplate_audio_active_ = false;
+        CancelBusinessTimer();
+        ESP_LOGI("PixUI", "Nameplate local guide drained");
+        if (state == kDeviceStateSpeaking) {
+            app.SetDeviceState(kDeviceStateListening);
+        } else if (state == kDeviceStateIdle) {
+            // A disconnected session stays idle after the complete local clip.
+            audio.EnableWakeWordDetection(true);
+            HandleVoiceState(state);
+        }
+        return;
+    }
+    if (permission_active_ || !voice_session_active_ ||
+        (state != kDeviceStateSpeaking && state != kDeviceStateListening)) {
+        CancelBusinessTimer();
+        return;
+    }
+    if (state == kDeviceStateSpeaking || !audio.IsPlaybackIdle() || app.IsVoiceDetected()) {
+        // VAD can briefly remain set as playback ends. Wait without adding another 30 seconds;
+        // recognized user speech and successful business results rearm the timer separately.
+        if (!esp_timer_is_active(business_timer_) &&
+            esp_timer_start_periodic(business_timer_, 20000) != ESP_OK) {
+            ESP_LOGE("PixUI", "Business playback wait timer unavailable");
+            CancelBusinessTimer();
+        }
+        return;
+    }
+    CancelBusinessTimer();
+    manual_navigation_ = true;
+    if (model_.page == pix_demo::Page::Passport)
+        return;
+    ESP_LOGI("PixUI", "Business page expired and playback drained; return to passport");
+    Open(pix_demo::Page::Passport);
+    StartNameplateAudio();
+}
+
+void PixPhase0Display::StartNameplateAudio() {
+    if (nameplate_audio_task_running_ ||
+        esp_timer_start_periodic(business_timer_, 20000) != ESP_OK) {
+        ESP_LOGE("PixUI", "Nameplate local guide unavailable; passport remains visible");
+        return;
+    }
+    auto& app = Application::GetInstance();
+    auto& audio = app.GetAudioService();
+    nameplate_audio_active_ = true;
+    if (!app.SetDeviceState(kDeviceStateSpeaking)) {
+        nameplate_audio_active_ = false;
+        CancelBusinessTimer();
+        return;
+    }
+    // Like permission audio, the complete local clip owns playback until it drains.
+    audio.EnableVoiceProcessing(false);
+    audio.EnableWakeWordDetection(false);
+    nameplate_audio_task_running_ = true;
+    if (xTaskCreate(NameplateAudioTask, "PIX_NAMEPLATE_AUDIO", 6144, this, 4, nullptr) != pdPASS) {
+        nameplate_audio_task_running_ = false;
+        ESP_LOGE("PixUI", "Nameplate local audio task creation failed");
+    }
+}
+
+void PixPhase0Display::NameplateAudioTask(void* context) {
+    auto* display = static_cast<PixPhase0Display*>(context);
+    Application::GetInstance().PlaySound(
+        std::string_view(nameplate_auto_start, nameplate_auto_end - nameplate_auto_start));
+    display->nameplate_audio_task_running_ = false;
+    vTaskDelete(nullptr);
+}
+
 bool PixPhase0Display::StartPermissionFlow() {
+    if (nameplate_audio_active_)
+        return false;
     if (permission_active_)
         return true;
     if (!permission_timer_ || !view_.Created())

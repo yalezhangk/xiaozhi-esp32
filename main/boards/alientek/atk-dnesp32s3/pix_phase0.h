@@ -26,12 +26,18 @@ public:
     void Navigate(int direction);
     void Home();
     bool StartPermissionFlow() override;
-    bool IsPermissionFlowActive() const override { return permission_active_.load(); }
+    // Reuse the existing exclusive-local-playback guard during the nameplate guide.
+    bool IsPermissionFlowActive() const override {
+        return permission_active_.load() || nameplate_audio_active_.load();
+    }
     void SetPermissionFrame(std::unique_ptr<LvglImage> image);
 
 private:
     void CancelBusinessTimer();
     void RestartBusinessTimer();
+    void BusinessTimerTick();
+    void StartNameplateAudio();
+    static void NameplateAudioTask(void* context);
     void HandleVoiceState(DeviceState state);
     void ShowStandby(bool listening);
     void Open(pix_demo::Page page);
@@ -68,7 +74,10 @@ private:
     bool permission_home_pending_ = false;
     int state_listener_id_ = -1;
     std::atomic<uint32_t> business_timer_generation_{0};
+    std::atomic<bool> business_tick_pending_{false};
     std::atomic<int64_t> business_deadline_us_{0};
+    std::atomic<bool> nameplate_audio_active_{false};
+    std::atomic<bool> nameplate_audio_task_running_{false};
     bool voice_session_active_ = false;
     bool manual_navigation_ = false;
     std::atomic<bool> thinking_{false};

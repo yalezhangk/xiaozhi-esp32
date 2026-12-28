@@ -72,6 +72,19 @@ try {
     }
     Add-Type -AssemblyName System.Drawing
     foreach ($pixLanguage in @('zh-CN','en')) {
+        foreach ($pixPrevious in @('qr_test', 'thermal', 'overview')) {
+            foreach ($pixStage in @('permission', 'permission-result', 'permission-unavailable',
+                'permission-waiting', 'permission-reset')) {
+                & ./.tmp/pix_ui_render/build/pix_ui_render.exe `
+                    (Join-Path $pixOutput ($pixPrevious + '.json')) `
+                    (Join-Path $pixOutput ("$pixStage-after-$pixPrevious-$pixLanguage.bmp")) `
+                    managed_components/78__xiaozhi-fonts/cbin/font_noto_sans_common_20_4.bin `
+                    $pixLanguage $pixStage
+                if ($LASTEXITCODE -ne 0) {
+                    throw "Permission transition failed: $pixPrevious -> $pixStage ($pixLanguage)"
+                }
+            }
+        }
         foreach ($pixAlarmPage in @('alarms','alarm_detail')) {
             $pixAlarm = '{"tool":"get_alarms","section":"overview","status":"active","limit":5,"tick":0,"ui_page":"alarms","language":"' + $pixLanguage + '"}' | & ./.tmp/pix_data_probe.exe $pixCardRoot | ConvertFrom-Json
             if ($pixAlarm.status -ne 'ok') { throw 'Alarm language fixture failed' }

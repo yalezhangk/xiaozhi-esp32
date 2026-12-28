@@ -98,7 +98,30 @@ int main(int argc, char** argv) {
         view.ShowStandby(false, true, model.language == "en", &font,
                          &font_material_symbols_20_4);
     if (permission) {
+        // Replay the previous business page -> standby -> wake transition.
+        lv_refr_now(display);
+        view.ShowStandby(false, true, model.language == "en", &font, &font_material_symbols_20_4);
+        lv_refr_now(display);
         view.ShowPermission(&font);
+        view.UpdateHeader(kDeviceStateIdle, false, MATERIAL_SYMBOLS_WIFI,
+                          &font_material_symbols_20_4, &font);
+        auto ai_status = lv_obj_get_child(root, -2);
+        if (std::string(lv_label_get_text(ai_status)) !=
+            (model.language == "en" ? "AI ONLINE" : "AI在线")) {
+            std::cerr << "FAIL: permission header must remain AI online after refresh" << std::endl;
+            return 15;
+        }
+        auto title = lv_obj_get_child(root, 1);
+        if (lv_obj_is_visible(title)) {
+            std::cerr << "FAIL: previous business title remains visible over permission header: "
+                      << lv_label_get_text(title) << std::endl;
+            return 13;
+        }
+        if (lv_obj_is_visible(lv_obj_get_child(root, 2)) || !lv_obj_is_visible(brand)) {
+            std::cerr << "FAIL: permission header must show PIX without the business unit"
+                      << std::endl;
+            return 14;
+        }
         if (page_name == "permission-result")
             view.SetPermissionResult(false);
         else if (page_name == "permission-unavailable")
