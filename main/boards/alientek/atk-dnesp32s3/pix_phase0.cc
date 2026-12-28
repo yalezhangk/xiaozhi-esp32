@@ -67,9 +67,7 @@ void PixPhase0Display::SetupUI() {
             view_.Create(lv_screen_active());
             view_.Show(model_, nullptr, current_theme_->GetTextFont()->font());
             view_.ShowStandby(false, Application::GetInstance().IsVoiceServiceConnected(),
-                              model_.language == "en",
-                              current_theme_->GetTextFont()->font(),
-                              static_cast<LvglTheme*>(current_theme_)->icon_font()->font());
+                              model_.language == "en", current_theme_->GetTextFont()->font());
             if (top_bar_)
                 lv_obj_add_flag(top_bar_, LV_OBJ_FLAG_HIDDEN);
             if (status_bar_)
@@ -182,9 +180,7 @@ void PixPhase0Display::SetStatus(const char* status) {
         else if (state == kDeviceStateIdle && !manual_navigation_ && !model_.loading &&
                  business_deadline_us_.load() == 0)
             view_.ShowStandby(false, Application::GetInstance().IsVoiceServiceConnected(),
-                              model_.language == "en",
-                              current_theme_->GetTextFont()->font(),
-                              static_cast<LvglTheme*>(current_theme_)->icon_font()->font());
+                              model_.language == "en", current_theme_->GetTextFont()->font());
         if (view_.Created())
             view_.UpdateHeader(Application::GetInstance().GetDeviceState(), thinking_,
                                Board::GetInstance().GetNetworkStateIcon(),
@@ -242,9 +238,7 @@ void PixPhase0Display::UpdateStatusBar(bool update_all) {
     if (!permission_active_ && state == kDeviceStateIdle && !manual_navigation_ && !model_.loading &&
         business_deadline_us_.load() == 0)
         view_.ShowStandby(false, Application::GetInstance().IsVoiceServiceConnected(),
-                          model_.language == "en",
-                          current_theme_->GetTextFont()->font(),
-                          static_cast<LvglTheme*>(current_theme_)->icon_font()->font());
+                          model_.language == "en", current_theme_->GetTextFont()->font());
     if (top_bar_)
         lv_obj_add_flag(top_bar_, LV_OBJ_FLAG_HIDDEN);
     if (status_bar_ && BusinessAllowed() && esp_timer_get_time() >= notification_until_us_)
@@ -260,8 +254,7 @@ void PixPhase0Display::SetTheme(Theme* theme) {
     {
         DisplayLockGuard lock(this);
         if (lock)
-            view_.UpdateStandbyFonts(current_theme_->GetTextFont()->font(),
-                                     static_cast<LvglTheme*>(current_theme_)->icon_font()->font());
+            view_.UpdateStandbyFonts(current_theme_->GetTextFont()->font());
         if (lock && permission_active_) {
             view_.ShowPermission(current_theme_->GetTextFont()->font());
             if (permission_result_shown_)
@@ -370,9 +363,7 @@ void PixPhase0Display::ShowStandby(bool listening) {
     if (!lock || !view_.Created())
         return;
     view_.ShowStandby(listening, Application::GetInstance().IsVoiceServiceConnected(),
-                      model_.language == "en",
-                      current_theme_->GetTextFont()->font(),
-                      static_cast<LvglTheme*>(current_theme_)->icon_font()->font());
+                      model_.language == "en", current_theme_->GetTextFont()->font());
     ESP_LOGI("PixUI", "Show standby page: %s", listening ? "listening" : "waiting");
 }
 

@@ -56,6 +56,48 @@ void Plain(lv_obj_t* object) {
     lv_obj_remove_style_all(object);
     lv_obj_remove_flag(object, LV_OBJ_FLAG_SCROLLABLE);
 }
+void DrawStandbyMic(lv_event_t* event) {
+    lv_area_t bounds;
+    lv_obj_get_coords(lv_event_get_target_obj(event), &bounds);
+    auto layer = lv_event_get_layer(event);
+    const int32_t cx = (bounds.x1 + bounds.x2) / 2;
+    const int32_t cy = (bounds.y1 + bounds.y2) / 2;
+    const auto color = lv_color_hex(0x3DCD58);
+
+    // A 26 x 38 outline, centered in the 60-pixel ring independently of font metrics.
+    lv_draw_rect_dsc_t capsule;
+    lv_draw_rect_dsc_init(&capsule);
+    capsule.bg_opa = LV_OPA_TRANSP;
+    capsule.border_color = color;
+    capsule.border_width = 2;
+    capsule.radius = 7;
+    const lv_area_t body = {cx - 6, cy - 18, cx + 7, cy + 4};
+    lv_draw_rect(layer, &capsule, &body);
+
+    lv_draw_arc_dsc_t cradle;
+    lv_draw_arc_dsc_init(&cradle);
+    cradle.color = color;
+    cradle.width = 2;
+    cradle.rounded = true;
+    cradle.center = {cx + 1, cy - 1};
+    cradle.radius = 13;
+    cradle.start_angle = 0;
+    cradle.end_angle = 180;
+    lv_draw_arc(layer, &cradle);
+
+    lv_draw_line_dsc_t line;
+    lv_draw_line_dsc_init(&line);
+    line.color = color;
+    line.width = 2;
+    line.round_start = true;
+    line.round_end = true;
+    line.p1 = {cx + 1, cy + 11};
+    line.p2 = {cx + 1, cy + 18};
+    lv_draw_line(layer, &line);
+    line.p1 = {cx - 5, cy + 18};
+    line.p2 = {cx + 7, cy + 18};
+    lv_draw_line(layer, &line);
+}
 }  // namespace
 
 void UiView::Create(lv_obj_t* parent) {
@@ -143,8 +185,7 @@ void UiView::Create(lv_obj_t* parent) {
     lv_obj_set_style_radius(ring, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_border_width(ring, 2, 0);
     lv_obj_set_style_border_color(ring, lv_color_hex(0x3DCD58), 0);
-    auto mic = label(MATERIAL_SYMBOLS_MIC, 138, 40, 44, 0x3DCD58);
-    (void)mic;
+    lv_obj_add_event_cb(ring, DrawStandbyMic, LV_EVENT_DRAW_MAIN, nullptr);
     standby_hint_ = label("请说唤醒词", 60, 102, 200, 0xA9B9BE);
     standby_title_ = label("你好，百应", 20, 126, 280, 0xF4F7F6);
     standby_tagline_ = label("AI 智能运维助手", 45, 176, 230, 0x3DCD58);
@@ -235,8 +276,7 @@ void UiView::HidePermission() {
     permission_image_.reset();
 }
 
-void UiView::ShowStandby(bool listening, bool online, bool english, const lv_font_t* text_font,
-                         const lv_font_t* icon_font) {
+void UiView::ShowStandby(bool listening, bool online, bool english, const lv_font_t* text_font) {
     if (!standby_)
         return;
     if (lv_obj_has_flag(standby_, LV_OBJ_FLAG_HIDDEN)) {
@@ -244,7 +284,7 @@ void UiView::ShowStandby(bool listening, bool online, bool english, const lv_fon
         lv_obj_move_foreground(standby_);
         lv_obj_invalidate(standby_);
     }
-    UpdateStandbyFonts(text_font, icon_font);
+    UpdateStandbyFonts(text_font);
     auto set_text = [](lv_obj_t* label, const char* value) {
         if (std::strcmp(lv_label_get_text(label), value) != 0)
             lv_label_set_text(label, value);
@@ -260,19 +300,15 @@ void UiView::ShowStandby(bool listening, bool online, bool english, const lv_fon
                                      : (english ? "Waiting to wake" : "等待唤醒"));
 }
 
-void UiView::UpdateStandbyFonts(const lv_font_t* text_font, const lv_font_t* icon_font) {
+void UiView::UpdateStandbyFonts(const lv_font_t* text_font) {
     if (!standby_)
         return;
     if (standby_text_font_ != text_font) {
-        for (int index : {0, 1, 4, 5, 6, 7})
+        for (int index : {0, 1, 3, 4, 5, 6})
             lv_obj_set_style_text_font(lv_obj_get_child(standby_, index), text_font, 0);
         lv_obj_set_style_transform_pivot_x(standby_title_, 140, 0);
         lv_obj_set_style_transform_scale(standby_title_, 384, 0);
         standby_text_font_ = text_font;
-    }
-    if (standby_icon_font_ != icon_font) {
-        lv_obj_set_style_text_font(lv_obj_get_child(standby_, 3), icon_font, 0);
-        standby_icon_font_ = icon_font;
     }
 }
 

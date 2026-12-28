@@ -1,10 +1,12 @@
 // Render the production LVGL widgets using the exact 32-bit CBin font layout.
 #include "cbin_font.h"
-#include "pix_ui.h"
 #include "material_symbols.h"
+#include "pix_ui.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -69,7 +71,7 @@ int main(int argc, char** argv) {
     if (after_standby)
         page_name.resize(page_name.size() - std::string("-after-standby").size());
     pix_demo::Page selected;
-    const bool standby = page_name == "standby";
+    const bool standby = page_name == "standby" || page_name == "standby-listening";
     const bool permission = page_name.starts_with("permission");
     if (!standby && !permission && !pix_demo::ParsePage(page_name, selected))
         return 6;
@@ -81,8 +83,7 @@ int main(int argc, char** argv) {
     auto standby_panel = lv_obj_get_child(lv_screen_active(), 2);
     CJsonUniquePtr payload(cJSON_Parse(model.Result().c_str()));
     if (after_standby) {
-        view.ShowStandby(false, true, model.language == "en", &font,
-                         &font_material_symbols_20_4);
+        view.ShowStandby(false, true, model.language == "en", &font);
         lv_refr_now(display);
     }
     view.Show(model, payload.get(), &font);
@@ -95,12 +96,11 @@ int main(int argc, char** argv) {
         return 10;
     }
     if (standby)
-        view.ShowStandby(false, true, model.language == "en", &font,
-                         &font_material_symbols_20_4);
+        view.ShowStandby(page_name == "standby-listening", true, model.language == "en", &font);
     if (permission) {
         // Replay the previous business page -> standby -> wake transition.
         lv_refr_now(display);
-        view.ShowStandby(false, true, model.language == "en", &font, &font_material_symbols_20_4);
+        view.ShowStandby(false, true, model.language == "en", &font);
         lv_refr_now(display);
         view.ShowPermission(&font);
         view.UpdateHeader(kDeviceStateIdle, false, MATERIAL_SYMBOLS_WIFI,
@@ -159,6 +159,26 @@ int main(int argc, char** argv) {
             std::cerr << "FAIL: standby PIX must start at the left margin, x=" << leftmost
                       << std::endl;
             return 12;
+        }
+        // Inspect only the ring's interior, excluding its border and nearby text.
+        lv_area_t mic = {320, 240, -1, -1};
+        for (int y = 43; y <= 83; ++y) {
+            for (int x = 142; x <= 178; ++x) {
+                const size_t offset = (y * 320 + x) * 4;
+                const int green = pixels[offset + 1];
+                if (green > 120 && green > pixels[offset + 2] * 2) {
+                    mic.x1 = std::min(mic.x1, x);
+                    mic.y1 = std::min(mic.y1, y);
+                    mic.x2 = std::max(mic.x2, x);
+                    mic.y2 = std::max(mic.y2, y);
+                }
+            }
+        }
+        if (mic.x2 - mic.x1 < 24 || mic.y2 - mic.y1 < 34 || std::abs(mic.x1 + mic.x2 - 319) > 2 ||
+            std::abs(mic.y1 + mic.y2 - 125) > 2) {
+            std::cerr << "FAIL: standby microphone must be large and centered: " << mic.x1 << ','
+                      << mic.y1 << " - " << mic.x2 << ',' << mic.y2 << std::endl;
+            return 16;
         }
     }
     if (permission && page_name != "permission-unavailable" && page_name != "permission-waiting") {
