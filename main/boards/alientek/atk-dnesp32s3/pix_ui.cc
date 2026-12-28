@@ -545,7 +545,7 @@ void UiView::Show(const UiModel& model, const cJSON* result, const lv_font_t* te
                    : model.page == Page::History  ? Word::Thermal
                    : model.page == Page::Passport ? Word::Passport
                                                   : Word::Summary;
-    lv_label_set_text(title_, passport ? (en_ ? "Nameplate & QR Code" : "电子铭牌及二维码")
+    lv_label_set_text(title_, passport ? (en_ ? "Nameplate & QR Code" : "铭牌及二维码")
                                        : Tr(heading, en_));
     const char* business_title = nullptr;
     switch (model.page) {
