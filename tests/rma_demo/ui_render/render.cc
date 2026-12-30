@@ -174,6 +174,16 @@ int main(int argc, char** argv) {
     U32(image, 0);
     U32(image, 0);
     image.write(reinterpret_cast<const char*>(pixels.data()), pixels.size());
+    const auto rejected = cJSON_GetObjectItemCaseSensitive(payload.get(), "render_reject_text");
+    if (cJSON_IsString(rejected) && HasVisibleText(lv_screen_active(), rejected->valuestring)) {
+        std::cerr << "FAIL: unexpected visible text: " << rejected->valuestring << std::endl;
+        return 15;
+    }
+    const auto expected = cJSON_GetObjectItemCaseSensitive(payload.get(), "render_expect_text");
+    if (cJSON_IsString(expected) && !HasVisibleText(lv_screen_active(), expected->valuestring)) {
+        std::cerr << "FAIL: missing visible text: " << expected->valuestring << std::endl;
+        return 16;
+    }
     std::cout << "PASS: production LVGL 320x240 rendered " << argv[2] << std::endl;
     return image.good() ? 0 : 7;
 }

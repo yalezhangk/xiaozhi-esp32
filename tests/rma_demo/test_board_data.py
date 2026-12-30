@@ -105,6 +105,81 @@ class Probe:
 
 @unittest.skipUnless(PROBE.exists(), "Build the native C++ data runner first")
 class BoardDataTests(unittest.TestCase):
+    def test_maintenance_advice_returns_current_alarm_and_separate_records(self) -> None:
+        for scene in CONFIG.scene_ids:
+            for language in ("zh-CN", "en"):
+                with self.subTest(scene=scene, language=language):
+                    alarms = self.probe.query(
+                        "get_alarms", scene=scene, language=language,
+                        status="active", tick=5,
+                    )
+                    advice = self.probe.query(
+                        "get_alarms", section="maintenance", scene=scene,
+                        language=language, tick=5,
+                    )
+                    self.assertEqual(advice["status"], "ok", advice)
+                    data = advice["data"]
+                    self.assertEqual(data["events"], alarms["data"]["events"])
+                    self.assertEqual(data["health"], {"index": 97 if scene == "thermal" else 98,
+                                                       "status": "normal"})
+                    self.assertEqual(len(data["operation_events"]), 2)
+                    self.assertTrue(all(
+                        item["kind"] == "maintenance"
+                        for item in data["maintenance_records"]["events"]
+                    ))
+                    if scene == "thermal":
+                        event = data["events"][0]
+                        self.assertEqual(event["kind"], "alarm")
+                        self.assertEqual(event["data"]["severity"], "warning")
+                        self.assertEqual(event["data"]["field"], "C.mean_24h_pc")
+                        self.assertTrue(event["data"]["recommendation"])
+                        specific = self.probe.query(
+                            "get_alarms", section="maintenance", event_id=event["id"],
+                            language=language, tick=5,
+                        )
+                        self.assertEqual(specific["status"], "ok", specific)
+                        self.assertEqual(specific["data"]["events"], [event])
+
+    def test_maintenance_advice_preserves_alarm_filters_and_pagination(self) -> None:
+        for status in ("active", "recovered", "all"):
+            for cursor in (0, 1):
+                with self.subTest(status=status, cursor=cursor):
+                    extra = {"status": status, "cursor": cursor, "limit": 1,
+                             "module": "thermal", "tick": 5}
+                    alarms = self.probe.query("get_alarms", **extra)
+                    advice = self.probe.query(
+                        "get_alarms", section="maintenance", **extra
+                    )
+                    self.assertEqual(advice["status"], "ok", advice)
+                    self.assertEqual(advice["data"]["events"], alarms["data"]["events"])
+                    self.assertEqual(advice["data"]["next_cursor"],
+                                     alarms["data"]["next_cursor"])
+
+    def test_solution_returns_six_confirmed_categories_without_models(self) -> None:
+        expected = {
+            "thermal", "environment", "gas", "breaker", "pd", "electrical"
+        }
+        for scene in CONFIG.scene_ids:
+            for language in ("zh-CN", "en"):
+                with self.subTest(scene=scene, language=language):
+                    result = self.probe.query(
+                        "get_asset", section="solution", scene=scene,
+                        language=language,
+                    )
+                    self.assertEqual(result["status"], "ok", result)
+                    modules = result["data"]["modules"]
+                    self.assertEqual(len(modules), 6)
+                    self.assertEqual({item["id"] for item in modules}, expected)
+                    for module in modules:
+                        self.assertEqual(module["selection_status"], "CONFIRMED")
+                        for field in (
+                            "suggested_model", "installation_status", "installed_model"
+                        ):
+                            self.assertNotIn(field, module)
+                    thermal = next(item for item in modules if item["id"] == "thermal")
+                    self.assertEqual(thermal["zh-CN"], "测温监测")
+                    self.assertEqual(thermal["en"], "Temperature monitoring")
+
     def test_pd_warning_matches_live_event_in_both_languages(self) -> None:
         history = self.probe.query("get_history", module="pd", period="24h")["data"]
         self.assertEqual(history["series"][0]["metric"], "C.mean_24h_pc")
@@ -686,9 +761,9 @@ class BoardDataTests(unittest.TestCase):
         solution = self.probe.query("get_asset", section="solution")["data"]
         self.assertEqual(solution["nameplate"]["fields"], fields)
         modules = solution["modules"]
-        models = {item["id"]: item["suggested_model"] for item in modules}
-        self.assertEqual(models["electrical"], "P3")
-        self.assertEqual(models["breaker"], "BMM_RM")
+        names = {item["id"]: item["zh-CN"] for item in modules}
+        self.assertEqual(names["electrical"], "保护及电气")
+        self.assertEqual(names["breaker"], "断路器机械、线圈及储能")
 
     def test_09_invalid_inputs(self) -> None:
         cases = [

@@ -698,7 +698,9 @@ void Runtime::RegisterTools() {
                                Property("max_points", kPropertyTypeInteger, 32, 4, 32)}});
     add("get_alarms",
         "告警/alarms: status=active/recovered/all, module filter; section=alarms or maintenance. "
-        "Paged evidence and recommendations.",
+        "section=maintenance returns alarm evidence and recommendations in events; "
+        "historical inspection records are separate in maintenance_records.events. "
+        "Never treat completed maintenance records as active alarms. Paged results.",
         {std::vector<Property>{String("section", "alarms"), String("status", "active"),
                                String("module"), String("event_id"),
                                Property("cursor", kPropertyTypeInteger, 0, 0, 1000000),

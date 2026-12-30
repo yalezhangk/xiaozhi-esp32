@@ -29,7 +29,7 @@ from contract import (
 )
 
 LOGGER = logging.getLogger(__name__)
-MODULES = ("thermal", "environment", "breaker", "pd", "electrical")
+MODULES = ("thermal", "environment", "gas", "breaker", "pd", "electrical")
 
 
 def inventory() -> dict[str, Any]:
@@ -49,33 +49,31 @@ def inventory() -> dict[str, Any]:
     names = (
         (
             "thermal",
-            "TH110-Y",
-            "测温及动态温升",
-            "Temperature and dynamic rise",
+            "测温监测",
+            "Temperature monitoring",
         ),
-        ("environment", "CL110-Y", "环境监测", "Environmental monitoring"),
+        ("environment", "环境监测", "Environmental monitoring"),
+        ("gas", "气压监测", "Gas pressure monitoring"),
         (
             "breaker",
-            "BMM_RM",
             "断路器机械、线圈及储能",
             "Breaker mechanics, coils and charging",
         ),
-        ("pd", "PD100", "局部放电", "Partial discharge"),
-        ("electrical", "P3", "保护及电气", "Protection and electrical"),
+        ("pd", "局部放电", "Partial discharge"),
+        ("electrical", "保护及电气", "Protection and electrical"),
     )
     return {
         "points": points,
         "modules": [
             {
                 "id": key,
-                "suggested_model": model,
                 "zh-CN": zh,
                 "en": en,
                 "source": "DEMO",
-                "selection_status": "UNVERIFIED",
+                "selection_status": "CONFIRMED",
                 "online": True,
             }
-            for key, model, zh, en in names
+            for key, zh, en in names
         ],
     }
 

@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from test_board_data import CONFIG, PROBE, ROOT, SOURCE, Probe, install
+from contract import write_json
+
+RENDER = ROOT / ".tmp/rma_ui_render/build/rma_ui_render.exe"
+FONT = ROOT / "managed_components/78__xiaozhi-fonts/cbin/font_noto_sans_common_20_4.bin"
 
 
 @unittest.skipUnless(PROBE.exists(), "Build the native C++ data runner first")
@@ -30,6 +35,34 @@ class UiTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.probe.close()
+
+    @unittest.skipUnless(RENDER.exists(), "Build the production LVGL renderer first")
+    def test_alarm_advice_renders_warning_instead_of_maintenance_placeholders(self) -> None:
+        for language in ("zh-CN", "en"):
+            for scene in CONFIG.scene_ids:
+                with self.subTest(language=language, scene=scene):
+                    result = self.probe.query(
+                        "get_alarms", section="maintenance", status="active",
+                        scene=scene, language=language, tick=5,
+                    )
+                    self.assertEqual(result["status"], "ok", result)
+                    result["ui_page"] = "alarms"
+                    stem = self.card.parent / f"advice-{scene}-{language}"
+                    result["render_reject_text"] = "--"
+                    result["render_expect_text"] = (
+                        ("预警" if language == "zh-CN" else "Warning")
+                        if scene == "thermal" else
+                        ("无告警记录" if language == "zh-CN" else "No alarm records")
+                    )
+                    write_json(stem.with_suffix(".json"), result)
+                    rendered = subprocess.run(
+                        [str(RENDER), str(stem.with_suffix(".json")),
+                         str(stem.with_suffix(".bmp")), str(FONT), language, "alarms"],
+                        capture_output=True, text=True, encoding="utf-8", check=False,
+                    )
+                    self.assertEqual(
+                        rendered.returncode, 0, rendered.stdout + rendered.stderr
+                    )
 
     def test_chain_forward_back_and_query_parameters(self) -> None:
         state = self.probe.query("__ui", action="next")

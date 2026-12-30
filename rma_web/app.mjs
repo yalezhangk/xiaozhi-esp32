@@ -1,6 +1,6 @@
 import { snapshot } from './snapshot.mjs';
 
-const version = 'rma-demo-20261224-v15-pd-warning';
+const version = 'rma-demo-20261230-v17-monitoring-categories';
 const root = `./versions/${version}/`;
 const app = document.querySelector('#app');
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));

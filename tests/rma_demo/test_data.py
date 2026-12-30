@@ -29,7 +29,7 @@ from contract import (
     snapshot,
     write_bin,
 )
-from generate_data import active_conditions, breaker_at, events_for, generate
+from generate_data import active_conditions, breaker_at, events_for, generate, inventory
 from package_tools import install, select
 from validate_dataset import validate_manifest
 
@@ -43,6 +43,32 @@ DATA = Path(
 
 
 class ContractTests(unittest.TestCase):
+    def test_monitoring_inventory_has_confirmed_categories_without_models(self) -> None:
+        expected = {
+            "thermal": "测温监测",
+            "environment": "环境监测",
+            "gas": "气压监测",
+            "breaker": "断路器机械、线圈及储能",
+            "pd": "局部放电",
+            "electrical": "保护及电气",
+        }
+        for data in (inventory(), read_json(DATA / "config/inventory.json")):
+            modules = data["modules"]
+            self.assertEqual(len(modules), 6)
+            self.assertEqual(
+                {item["id"]: item["zh-CN"] for item in modules},
+                expected,
+            )
+            for module in modules:
+                with self.subTest(module=module["id"]):
+                    self.assertEqual(module["selection_status"], "CONFIRMED")
+                    for field in (
+                        "suggested_model", "installation_status", "installed_model"
+                    ):
+                        self.assertNotIn(field, module)
+                    self.assertTrue(module["zh-CN"])
+                    self.assertTrue(module["en"])
+
     def test_three_cable_points_and_persistent_c_phase_pd_warning(self) -> None:
         self.assertEqual(
             [item["id"] for item in read_json(DATA / "config/inventory.json")["points"]],

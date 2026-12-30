@@ -1264,17 +1264,31 @@ std::string Data::Query(const Request& r) {
     if (IsTool(r, "get_history"))
         payload = History(r, offset);
     else if (IsTool(r, "get_alarms")) {
-        payload = Events(r, r.section == "maintenance" ? "maintenance" : "alarm");
-        if (r.section == "overview" && payload && Text(payload.get(), "_error").empty()) {
+        const bool advice = r.section == "maintenance";
+        Request alarm_request = r;
+        if (advice && alarm_request.status.empty())
+            alarm_request.status = "active";
+        payload = Events(alarm_request, "alarm");
+        if (advice && payload && Text(payload.get(), "_error").empty()) {
+            Request records_request = r;
+            records_request.event_id.clear();
+            auto records = Events(records_request, "maintenance");
+            if (!records || !Text(records.get(), "_error").empty())
+                return ErrorResult(r, "EVENT_READ_ERROR");
+            Put(payload.get(), "maintenance_records", std::move(records));
+        }
+        if ((r.section == "overview" || advice) && payload &&
+            Text(payload.get(), "_error").empty()) {
             baseline = Baseline(r);
             if (!baseline)
                 return ErrorResult(r, "FULL_DATA_UNAVAILABLE");
             Put(payload.get(), "health", Clone(Item(baseline.get(), "health")));
-            if (r.ui_page == "alarms") {
+            if (r.ui_page == "alarms" || (advice && r.ui_page.empty() && r.event_id.empty())) {
                 Request operations_request = r;
                 operations_request.limit = 2;
                 operations_request.cursor = 0;
                 operations_request.event_id.clear();
+                operations_request.ui_page = "alarms";
                 auto operations = Events(operations_request, "breaker");
                 if (!operations || !Text(operations.get(), "_error").empty())
                     return ErrorResult(r, "EVENT_READ_ERROR");
