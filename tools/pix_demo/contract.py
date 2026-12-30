@@ -28,7 +28,9 @@ class DemoConfig(StrictModel):
     schema_version: Literal[1]
     dataset_version: str = Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
     generator_version: Literal["1.0.0"]
-    algorithm_version: Literal["demo-model-1", "demo-model-2", "demo-model-3", "demo-model-4"]
+    algorithm_version: Literal[
+        "demo-model-1", "demo-model-2", "demo-model-3", "demo-model-4", "pix-model-4"
+    ]
     device_id: Literal["PIX-AH01"]
     seed: int = Field(strict=True, ge=0, le=2147483647)
     timezone: Literal["Asia/Shanghai"]
@@ -42,7 +44,7 @@ class DemoConfig(StrictModel):
     ]
     scene_ids: tuple[str, ...]
     web_base_url: str | None
-    demo: Literal[True]
+    demo: Literal[True] = Field(default=True, exclude=True)
 
     @model_validator(mode="after")
     def validate_window(self) -> DemoConfig:
@@ -104,7 +106,7 @@ class Metric(StrictModel):
     scale: int = Field(gt=0)
     minimum: int
     maximum: int
-    source: Literal["DEMO"] = "DEMO"
+    source: Literal["DEMO", "FACTORY_PACKAGE"] = "FACTORY_PACKAGE"
 
 
 class Event(StrictModel):
@@ -112,7 +114,7 @@ class Event(StrictModel):
     timestamp: int = Field(strict=True, gt=0)
     scene_id: str
     kind: str
-    demo: Literal[True] = True
+    demo: Literal[True] = Field(default=True, exclude=True)
     data: dict[str, Any]
 
 
@@ -136,7 +138,7 @@ class Manifest(StrictModel):
     scene_ids: list[str]
     source_sha256: str
     package: Literal["tf", "web"]
-    demo: Literal[True]
+    demo: Literal[True] = Field(default=True, exclude=True)
     files: dict[str, FileEntry]
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import re
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -30,6 +31,19 @@ LOGGER = logging.getLogger(__name__)
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise ValueError(message)
+
+
+def validate_package_labels(root: Path) -> None:
+    version = read_json(root / "config/settings.json")["dataset_version"]
+    for path in root.rglob("*"):
+        if path.suffix not in (".json", ".jsonl"):
+            continue
+        text = path.read_text(encoding="utf-8").replace(version, "")
+        require(
+            re.search(r"模拟|DEMO|simulat|synthetic|合成", text, re.IGNORECASE)
+            is None,
+            f"Forbidden package label in {path.relative_to(root)}",
+        )
 
 
 def validate_manifest(root: Path) -> tuple[Manifest, DemoConfig]:
@@ -176,6 +190,12 @@ def read_events(
             "Life consumption must belong to an opening event",
         )
     require(len(result["life"]) == 12, "Life must change only on openings")
+    for item in result["alarm"]:
+        if item["data"]["module"] == "thermal":
+            require(
+                item["data"]["severity"] == "alarm",
+                "Thermal threshold crossings must have alarm severity",
+            )
     for item in result["protection"]:
         action = actions.get(item["data"]["breaker_event_id"])
         require(
@@ -263,8 +283,7 @@ def validate_semantics(
     require(
         baseline["scene_id"] == scene
         and baseline["dataset_version"] == config.dataset_version
-        and baseline["as_of"] == config.end - 900
-        and baseline["demo"] is True,
+        and baseline["as_of"] == config.end - 900,
         "Baseline identity/window",
     )
     fields = schemas()
@@ -508,6 +527,8 @@ def validate_reports(
 def validate_pair(tf: Path, web: Path) -> None:
     tf_manifest, config = validate_manifest(tf)
     web_manifest, web_config = validate_manifest(web)
+    validate_package_labels(tf)
+    validate_package_labels(web)
     require(
         tf_manifest.package == "tf" and web_manifest.package == "web",
         "Package roles",
@@ -566,7 +587,7 @@ def validate_pair(tf: Path, web: Path) -> None:
             require(path in web_manifest.files, f"Missing Web media: {path}")
             data = read_json(web / path)
             require(
-                data["demo"] is True and data["kind"] == item["kind"],
+                data["kind"] == item["kind"],
                 "Media metadata",
             )
             if item["kind"] == "waveform":

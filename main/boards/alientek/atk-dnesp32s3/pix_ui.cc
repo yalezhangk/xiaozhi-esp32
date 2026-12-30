@@ -1535,14 +1535,28 @@ void UiView::Business(Page page, const cJSON* data) {
                 return std::string(text);
             };
             Label(2, 2, 155, en_ ? "ALARM RECORDS" : "告警记录", nullptr, 0xA9B9BE);
+            uint32_t count_color = count ? 0xA9B9BE : 0x3DCD58;
+            for (int i = 0; i < count; ++i) {
+                const auto evidence = Item(cJSON_GetArrayItem(events, i), "data");
+                if (Text(evidence, "status") == "recovered")
+                    continue;
+                const auto severity = Text(evidence, "severity");
+                if (severity == "alarm" || severity == "critical") {
+                    count_color = 0xFF4D4F;
+                    break;
+                }
+                if (severity == "warning")
+                    count_color = 0xFFB547;
+            }
             auto count_label = Label(177, 2, 126, std::to_string(count) + (more ? "+" : ""),
-                                     &lv_font_montserrat_14, count ? 0xFF8B5C : 0x3DCD58);
+                                     &lv_font_montserrat_14, count_color);
             lv_obj_set_style_text_align(count_label, LV_TEXT_ALIGN_RIGHT, 0);
             for (int i = 0; i < shown; ++i) {
                 auto event = cJSON_GetArrayItem(events, i);
                 auto evidence = Item(event, "data");
                 const auto severity = Text(evidence, "severity");
                 const bool recovered = Text(evidence, "status") == "recovered";
+                const bool alarm = severity == "alarm" || severity == "critical";
                 const int y = 27 + i * 38;
                 const auto point = Text(evidence, "point_id", Text(evidence, "module"));
                 CompactLabel(5, y, 165,
@@ -1550,11 +1564,16 @@ void UiView::Business(Page page, const cJSON* data) {
                              0xF4F7F6);
                 CompactLabel(5, y + 19, 164, when(event), 0xA9B9BE);
                 auto badge = CompactLabel(207, y + 5, 95,
-                                          recovered                ? (en_ ? "Recovered" : "已恢复")
-                                          : severity == "critical" ? (en_ ? "Critical" : "严重")
-                                          : severity == "warning"  ? (en_ ? "Warning" : "预警")
-                                                                   : "--",
-                                          recovered ? 0xA9B9BE : 0xFF8B5C);
+                                          recovered               ? (en_ ? "Recovered" : "已恢复")
+                                          : alarm                 ? (en_ ? "Alarm" : "告警")
+                                          : severity == "warning" ? (en_ ? "Warning" : "预警")
+                                          : severity == "normal"  ? (en_ ? "Normal" : "正常")
+                                                                  : "--",
+                                          recovered               ? 0xA9B9BE
+                                          : alarm                 ? 0xFF4D4F
+                                          : severity == "warning" ? 0xFFB547
+                                          : severity == "normal"  ? 0x3DCD58
+                                                                  : 0x687780);
                 lv_obj_set_style_text_align(badge, LV_TEXT_ALIGN_RIGHT, 0);
             }
             if (!count)

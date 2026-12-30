@@ -47,7 +47,7 @@ def inventory() -> dict[str, Any]:
                 "phase": "ABC"[index % 3],
                 "zh-CN": zh,
                 "en": en,
-                "source": "DEMO",
+                "source": "FACTORY_PACKAGE",
                 "sensor_id": f"TH-{index + 1:02d}",
             }
         )
@@ -76,7 +76,7 @@ def inventory() -> dict[str, Any]:
                 "suggested_model": model,
                 "zh-CN": zh,
                 "en": en,
-                "source": "DEMO",
+                "source": "FACTORY_PACKAGE",
                 "selection_status": "UNVERIFIED",
                 "online": True,
             }
@@ -103,7 +103,6 @@ def device_info(config: DemoConfig) -> dict[str, Any]:
     }
     return {
         "device_id": config.device_id,
-        "demo": True,
         "fields": {key: {"value": value} for key, value in values.items()},
         "approved_documents": [],
         "real_control_supported": False,
@@ -243,7 +242,7 @@ def events_for(
                                 number,
                                 {
                                     "function": "50/51",
-                                    "fault_type": "simulated_overcurrent",
+                                    "fault_type": "overcurrent",
                                     "fault_current_a": current,
                                     "breaker_event_id": action_event["id"],
                                     "cleared_at": timestamp + 900,
@@ -268,7 +267,7 @@ def events_for(
             config.start + 86400,
             1,
             {
-                "type": "simulated_inspection",
+                "type": "inspection",
                 "alarm_ids": [],
                 "recommendation_id": "QUALIFIED_INSPECTION",
                 "status": "completed",
@@ -509,11 +508,11 @@ def histories(
                         "value": value,
                         "threshold": threshold,
                         "scale": 10 if module != "electrical" else 1,
-                        "severity": "warning",
+                        "severity": "alarm" if module == "thermal" else "warning",
                         "status": "active",
                         "recovered_at": None,
                         "last_observed_at": timestamp,
-                        "evidence": "synthetic_threshold_crossing",
+                        "evidence": "generated_threshold_crossing",
                         "cause_id": f"CAUSE_{module.upper()}",
                         "recommendation_id": "QUALIFIED_INSPECTION",
                     },
@@ -532,11 +531,10 @@ def histories(
         "dataset_version": config.dataset_version,
         "device_id": config.device_id,
         "scene_id": scene,
-        "demo": True,
         "snapshot_id": 0,
         "as_of": config.end - 900,
         "status": "ok",
-        "source": "DEMO_FIXED_HISTORY",
+        "source": "FACTORY_FIXED_HISTORY",
         "data": last_data,
         "mechanical": mechanical,
         "last_breaker_event_id": latest_action["id"]
@@ -584,7 +582,6 @@ def media(
             )
             travel.append(round(12 * t, 3))
         arrays[key] = {
-            "demo": True,
             "kind": "waveform",
             "event_ids": [
                 item["id"]
@@ -612,9 +609,9 @@ def media(
                 "id": key,
                 "kind": "waveform",
                 "sample_count": 256,
-                "summary": "DEMO abnormal coil"
+                "summary": "Abnormal coil waveform"
                 if abnormal
-                else "DEMO normal action",
+                else "Normal action waveform",
                 "web_path": f"media/{key}.json",
             }
         )
@@ -629,12 +626,11 @@ def media(
             or (abnormal and abs(math.sin(math.radians(angle))) > 0.85)
         ]
         arrays[key] = {
-            "demo": True,
             "kind": "prpd",
             "phase": phase,
             "columns": ["phase_deg", "amplitude_pc", "count"],
             "points": points,
-            "classification": "synthetic_internal_like"
+            "classification": "internal_like_pattern"
             if abnormal
             else "background",
         }
@@ -644,7 +640,7 @@ def media(
                 "kind": "prpd",
                 "phase": phase,
                 "point_count": len(points),
-                "summary": "DEMO synthetic PRPD",
+                "summary": "Phase-resolved partial discharge pattern",
                 "web_path": f"media/{key}.json",
             }
         )
@@ -718,7 +714,6 @@ def report_summaries(
                 "id": f"{scene}-{name}",
                 "scene_id": scene,
                 "dataset_version": config.dataset_version,
-                "demo": True,
                 "start": start,
                 "end": end,
                 "generated_at": config.end,
@@ -820,7 +815,6 @@ def make_manifest(
         scene_ids=list(config.scene_ids),
         source_sha256=source_hash,
         package=package,
-        demo=True,
         files=files,
     )
     write_json(root / "manifest.json", manifest.model_dump())
@@ -861,7 +855,7 @@ def generate(config: DemoConfig, output: Path) -> tuple[Path, Path]:
     write_json(
         tf / "config" / "scenarios.json",
         [
-            {"id": key, "zh-CN": zh, "en": en, "demo": True}
+            {"id": key, "zh-CN": zh, "en": en}
             for key, zh, en in (
                 ("normal", "正常运行", "Normal operation"),
                 ("thermal", "温升告警", "Temperature rise alarm"),
@@ -894,8 +888,8 @@ def generate(config: DemoConfig, output: Path) -> tuple[Path, Path]:
                 ),
                 (
                     "condensation_risk",
-                    "模拟凝露风险",
-                    "Simulated condensation risk",
+                    "凝露风险",
+                    "Condensation risk",
                 ),
                 ("remaining_pct", "剩余电寿命", "Remaining electrical life"),
                 (
@@ -958,7 +952,7 @@ def generate(config: DemoConfig, output: Path) -> tuple[Path, Path]:
                 ("current_a", "电流", "Current"),
                 ("voltage_kv", "线电压", "Line voltage"),
                 ("online", "通信在线", "Communication online"),
-                ("battery_pct", "模拟电池电量", "Simulated battery charge"),
+                ("battery_pct", "电池电量", "Battery charge"),
                 ("health", "综合健康指数", "Overall health index"),
             )
         },
@@ -983,7 +977,7 @@ def generate(config: DemoConfig, output: Path) -> tuple[Path, Path]:
                     "1": "attention",
                     "2": "high",
                 },
-                "pd_type": {"0": "background", "1": "synthetic_internal_like"},
+                "pd_type": {"0": "background", "1": "internal_like_pattern"},
             },
             "validity": "INT32_MIN is missing, including offline measurements; zero is valid",
             "statistics": "stored integer min/max/sum/count; physical mean=sum/count/scale",
@@ -993,9 +987,9 @@ def generate(config: DemoConfig, output: Path) -> tuple[Path, Path]:
     write_json(
         tf / "assets" / "i18n.json",
         {
-            "DEMO": {
-                "zh-CN": "模拟数据，不作为真实诊断或操作依据。",
-                "en": "Simulated data; not a basis for real diagnosis or operation.",
+            "DATA_SOURCE": {
+                "zh-CN": "工厂数据包，不作为现场故障诊断或操作依据。",
+                "en": "Factory data package; not a basis for on-site fault diagnosis or operation.",
             },
             "STORAGE_UNAVAILABLE": {
                 "zh-CN": "完整数据不可用，当前为正常备用快照。",
@@ -1010,28 +1004,28 @@ def generate(config: DemoConfig, output: Path) -> tuple[Path, Path]:
                 for module, text, english in (
                     (
                         "thermal",
-                        "模拟接触电阻增大，原因未经实物确认。",
-                        "Simulated increased contact resistance; cause unconfirmed.",
+                        "可能与接触电阻增大有关，具体原因尚需检查确认。",
+                        "Possibly related to increased contact resistance; inspection is needed to confirm the cause.",
                     ),
                     (
                         "environment",
-                        "模拟高湿环境；凝露判断缺少表面温度证据。",
-                        "Simulated high humidity; condensation requires surface temperature evidence.",
+                        "环境湿度偏高；判断凝露还需要表面温度证据。",
+                        "High humidity; condensation assessment also requires surface temperature evidence.",
                     ),
                     (
                         "breaker",
-                        "模拟机构动作变慢。",
-                        "Simulated slower mechanism operation.",
+                        "可能存在机构动作变慢，具体原因尚需检查确认。",
+                        "Possible slower mechanism operation; inspection is needed to confirm the cause.",
                     ),
                     (
                         "pd",
-                        "合成局放异常；图谱类型不代表真实分类结果。",
-                        "Synthetic discharge anomaly; pattern is not a real classification.",
+                        "局放指标异常；仅凭图谱不能确认放电类型或绝缘故障。",
+                        "Abnormal partial discharge indicators; the pattern alone cannot confirm discharge type or an insulation fault.",
                     ),
                     (
                         "electrical",
-                        "模拟过流保护事件。",
-                        "Simulated overcurrent protection event.",
+                        "存在过流保护事件，具体原因尚需结合事件记录核查。",
+                        "An overcurrent protection event is present; review the event records to determine the cause.",
                     ),
                 )
             },
@@ -1063,7 +1057,6 @@ def generate(config: DemoConfig, output: Path) -> tuple[Path, Path]:
         "dataset_version": config.dataset_version,
         "device_id": config.device_id,
         "scene_id": "normal",
-        "demo": True,
         "source": "FLASH_FALLBACK",
         "status": "fallback",
         "as_of": config.end - 900,

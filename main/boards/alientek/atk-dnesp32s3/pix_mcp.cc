@@ -27,7 +27,6 @@ Property String(const char* key, const char* value = "", size_t maximum = 48) {
 std::string Ack(const char* status, uint32_t id, const std::string& language, int64_t elapsed = 0) {
     CJsonUniquePtr result(cJSON_CreateObject());
     cJSON_AddStringToObject(result.get(), "status", status);
-    cJSON_AddBoolToObject(result.get(), "demo", true);
     cJSON_AddNumberToObject(result.get(), "request_id", id);
     cJSON_AddStringToObject(result.get(), "language", language.c_str());
     cJSON_AddNumberToObject(result.get(), "schema_version", 1);
@@ -583,10 +582,9 @@ std::string Runtime::Control(const std::string& scene, const std::string& action
         cJSON_AddStringToObject(result, "status", "ok");
         cJSON_AddNumberToObject(result, "schema_version", 1);
         cJSON_AddStringToObject(result, "device_id", "PIX-AH01");
-        cJSON_AddStringToObject(result, "source", "DEMO_CONTROL");
+        cJSON_AddStringToObject(result, "source", "PACKAGE_CONTROL");
         cJSON_AddNullToObject(result, "dataset_version");
         cJSON_AddNullToObject(result, "as_of");
-        cJSON_AddBoolToObject(result, "demo", true);
         cJSON_AddBoolToObject(result, "context_cleared", true);
         cJSON_AddStringToObject(result, "scene_id", scene_.c_str());
         cJSON_AddStringToObject(result, "language", language_.Reply().c_str());

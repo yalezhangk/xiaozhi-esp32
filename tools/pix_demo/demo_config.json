@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "dataset_version": "pix-demo-20261224-v13",
+  "dataset_version": "pix-demo-20261230-v15",
   "generator_version": "1.0.0",
-  "algorithm_version": "demo-model-4",
+  "algorithm_version": "pix-model-4",
   "device_id": "PIX-AH01",
   "seed": 20261208,
   "timezone": "Asia/Shanghai",
@@ -13,6 +13,5 @@
   "max_tick": 2879,
   "default_scene": "thermal",
   "scene_ids": ["normal", "thermal"],
-  "web_base_url": "http://106.15.190.13:8080/nameplate/pix/",
-  "demo": true
+  "web_base_url": "http://106.15.190.13:8080/nameplate/pix/"
 }

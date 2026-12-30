@@ -395,7 +395,7 @@ bool Package::Open(bool verify_all) {
         Text(metadata.get(), "package") != "tf" ||
         Text(metadata.get(), "device_id") != "PIX-AH01" ||
         Text(metadata.get(), "timezone") != "Asia/Shanghai" ||
-        !cJSON_IsTrue(Item(metadata.get(), "demo")) ||
+        (Item(metadata.get(), "demo") && !cJSON_IsTrue(Item(metadata.get(), "demo"))) ||
         !Integer(Item(metadata.get(), "history_start"), 1, 4102444800, start) ||
         !Integer(Item(metadata.get(), "history_end"), start + 1, 4102444800, end) ||
         !Integer(Item(metadata.get(), "sampling_seconds"), 900, 900, interval) ||
@@ -404,7 +404,8 @@ bool Package::Open(bool verify_all) {
         (Text(metadata.get(), "algorithm_version") != "demo-model-1" &&
          Text(metadata.get(), "algorithm_version") != "demo-model-2" &&
          Text(metadata.get(), "algorithm_version") != "demo-model-3" &&
-         Text(metadata.get(), "algorithm_version") != "demo-model-4"))
+         Text(metadata.get(), "algorithm_version") != "demo-model-4" &&
+         Text(metadata.get(), "algorithm_version") != "pix-model-4"))
         return false;
     std::tm dates[2]{};
     for (int i = 0; i < 2; ++i) {
@@ -452,9 +453,10 @@ bool Package::Open(bool verify_all) {
         (Text(config.get(), "algorithm_version") != "demo-model-1" &&
          Text(config.get(), "algorithm_version") != "demo-model-2" &&
          Text(config.get(), "algorithm_version") != "demo-model-3" &&
-         Text(config.get(), "algorithm_version") != "demo-model-4") ||
+         Text(config.get(), "algorithm_version") != "demo-model-4" &&
+         Text(config.get(), "algorithm_version") != "pix-model-4") ||
         Text(config.get(), "timezone") != "Asia/Shanghai" ||
-        !cJSON_IsTrue(Item(config.get(), "demo")))
+        (Item(config.get(), "demo") && !cJSON_IsTrue(Item(config.get(), "demo"))))
         return false;
     int64_t config_schema = 0, config_step = 0;
     if (!Integer(Item(config.get(), "schema_version"), 1, 1, config_schema) ||

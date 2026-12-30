@@ -26,10 +26,11 @@ from contract import (
     read_json,
     snapshot,
     write_bin,
+    write_json,
 )
 from generate_data import events_for, generate, life_at
 from package_tools import install, select
-from validate_dataset import validate_manifest
+from validate_dataset import validate_manifest, validate_package_labels
 
 CONFIG = load_config(ROOT / "tools/pix_demo/demo_config.json")
 DATA = Path(
@@ -41,6 +42,50 @@ DATA = Path(
 
 
 class ContractTests(unittest.TestCase):
+    def test_package_labels_and_legacy_flag(self) -> None:
+        validate_package_labels(DATA)
+        legacy = DemoConfig.model_validate(
+            CONFIG.model_dump(mode="json") | {"demo": True}
+        )
+        self.assertNotIn("demo", legacy.model_dump())
+        with tempfile.TemporaryDirectory(dir=ROOT / ".tmp") as directory:
+            root = Path(directory)
+            write_json(
+                root / "config/settings.json", CONFIG.model_dump(mode="json")
+            )
+            for value in (
+                {"demo": True},
+                {"zh-CN": "模拟数据"},
+                {"en": "Demo data"},
+                {"en": "Simulated contact resistance"},
+                {"summary": "synthetic PRPD"},
+            ):
+                with self.subTest(value=value):
+                    write_json(root / "labels.json", value)
+                    with self.assertRaisesRegex(
+                        ValueError, "Forbidden package label"
+                    ):
+                        validate_package_labels(root)
+
+    def test_display_text_has_no_simulation_labels(self) -> None:
+        paths = [DATA / "assets/i18n.json", DATA / "assets/terms.json"]
+        paths.extend(DATA.glob("scenarios/*/media_index.json"))
+        for path in paths:
+            content = read_json(path)
+            if isinstance(content, dict):
+                texts = [
+                    text
+                    for translations in content.values()
+                    for text in translations.values()
+                ]
+            else:
+                texts = [item["summary"] for item in content]
+            for text in texts:
+                with self.subTest(path=path, text=text):
+                    self.assertNotRegex(
+                        text, r"(?i)模拟|DEMO|simulat|synthetic|合成"
+                    )
+
     def test_six_calendar_months_and_leap_year(self) -> None:
         self.assertEqual(CONFIG.count, 17568)
         value = CONFIG.model_dump(mode="json")
@@ -53,6 +98,7 @@ class ContractTests(unittest.TestCase):
 
     def test_reject_bad_config(self) -> None:
         cases: list[dict[str, Any]] = [
+            {"demo": False},
             {"seed": True},
             {"seed": -1},
             {"dataset_version": "../escape"},

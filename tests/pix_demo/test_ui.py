@@ -139,6 +139,9 @@ class UiTests(unittest.TestCase):
         self.assertEqual(point["threshold_c"], 48.3)
         self.assertEqual(len(alarms["data"]["events"]), 1)
         self.assertEqual(
+            alarms["data"]["events"][0]["data"]["severity"], "alarm"
+        )
+        self.assertEqual(
             alarms["data"]["events"][0]["data"]["field"],
             "T08.temperature_c",
         )

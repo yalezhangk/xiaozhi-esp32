@@ -247,7 +247,6 @@ int64_t Data::ClockOffset() const {
 std::string Data::ErrorResult(const Request& r, const std::string& code) {
     auto result = Object();
     cJSON_AddNumberToObject(result.get(), "schema_version", 1);
-    cJSON_AddBoolToObject(result.get(), "demo", true);
     cJSON_AddStringToObject(result.get(), "device_id", "PIX-AH01");
     cJSON_AddStringToObject(result.get(), "scene_id", r.scene.c_str());
     cJSON_AddNullToObject(result.get(), "dataset_version");
@@ -268,7 +267,6 @@ std::string Data::ErrorResult(const Request& r, const std::string& code) {
 CJsonUniquePtr Data::Envelope(const Request& r, const cJSON* baseline) {
     auto result = Object();
     cJSON_AddNumberToObject(result.get(), "schema_version", 1);
-    cJSON_AddBoolToObject(result.get(), "demo", true);
     cJSON_AddStringToObject(result.get(), "device_id", "PIX-AH01");
     cJSON_AddStringToObject(result.get(), "dataset_version", package_.Config().version.c_str());
     cJSON_AddStringToObject(result.get(), "scene_id", r.scene.c_str());
@@ -288,7 +286,7 @@ CJsonUniquePtr Data::Baseline(const Request& r) {
     if (!baseline || Text(baseline.get(), "scene_id") != r.scene ||
         Text(baseline.get(), "dataset_version") != package_.Config().version ||
         Text(baseline.get(), "device_id") != "PIX-AH01" ||
-        !cJSON_IsTrue(Item(baseline.get(), "demo")) ||
+        (Item(baseline.get(), "demo") && !cJSON_IsTrue(Item(baseline.get(), "demo"))) ||
         !Integer(Item(baseline.get(), "as_of"), package_.Config().end - 900,
                  package_.Config().end - 900, epoch)) {
         package_.ReadFailure("INVALID_BASELINE");

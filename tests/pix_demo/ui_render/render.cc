@@ -81,6 +81,61 @@ int main(int argc, char** argv) {
     view.Create(lv_screen_active());
     auto root = lv_obj_get_child(lv_screen_active(), 1);
     auto standby_panel = lv_obj_get_child(lv_screen_active(), 2);
+    if (page_name == "alarms") {
+        struct AlarmCase {
+            const char* module;
+            const char* severity;
+            const char* status;
+            double value;
+            const char* zh;
+            const char* en;
+            uint32_t color;
+        };
+        const AlarmCase cases[] = {
+            {"thermal", "warning", "active", 61.0, "预警", "Warning", 0xFFB547},
+            {"thermal", "warning", "active", 48.3, "预警", "Warning", 0xFFB547},
+            {"thermal", "warning", "active", 48.2, "预警", "Warning", 0xFFB547},
+            {"environment", "warning", "active", 61.0, "预警", "Warning", 0xFFB547},
+            {"thermal", "alarm", "active", 61.0, "告警", "Alarm", 0xFF4D4F},
+            {"thermal", "critical", "active", 61.0, "告警", "Alarm", 0xFF4D4F},
+            {"thermal", "normal", "active", 48.2, "正常", "Normal", 0x3DCD58},
+            {"thermal", "warning", "recovered", 61.0, "已恢复", "Recovered", 0xA9B9BE},
+        };
+        for (const auto& test : cases) {
+            CJsonUniquePtr fixture(cJSON_Parse(
+                R"({"status":"ok","ui_page":"alarms","data":{"events":[{"data":{"point_id":"T08","field":"T08.temperature_c","threshold":48.3}}]}})"));
+            auto evidence = cJSON_GetObjectItem(
+                cJSON_GetArrayItem(
+                    cJSON_GetObjectItem(cJSON_GetObjectItem(fixture.get(), "data"), "events"), 0),
+                "data");
+            cJSON_AddStringToObject(evidence, "module", test.module);
+            cJSON_AddStringToObject(evidence, "severity", test.severity);
+            cJSON_AddStringToObject(evidence, "status", test.status);
+            cJSON_AddNumberToObject(evidence, "value", test.value);
+            char* encoded = cJSON_PrintUnformatted(fixture.get());
+            pix_demo::UiModel test_model;
+            test_model.Accept(encoded, argv[4]);
+            cJSON_free(encoded);
+            view.Show(test_model, fixture.get(), &font);
+            auto body = lv_obj_get_child(root, 3);
+            const char* expected = std::string(argv[4]) == "en" ? test.en : test.zh;
+            bool found = false;
+            for (uint32_t i = 0; i < lv_obj_get_child_count(body); ++i) {
+                auto child = lv_obj_get_child(body, i);
+                if (lv_obj_check_type(child, &lv_label_class) &&
+                    std::string(lv_label_get_text(child)) == expected &&
+                    (lv_color_to_u32(lv_obj_get_style_text_color(child, LV_PART_MAIN)) &
+                     0xFFFFFF) == test.color)
+                    found = true;
+            }
+            if (!found) {
+                std::cerr << "FAIL: alarm badge " << test.module << '/' << test.severity << '/'
+                          << test.status << '/' << test.value << " expected " << expected
+                          << std::endl;
+                return 17;
+            }
+        }
+    }
     CJsonUniquePtr payload(cJSON_Parse(model.Result().c_str()));
     if (after_standby) {
         view.ShowStandby(false, true, model.language == "en", &font);

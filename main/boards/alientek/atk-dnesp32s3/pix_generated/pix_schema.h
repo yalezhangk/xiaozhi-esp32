@@ -5,7 +5,7 @@
 namespace pix_demo {
 struct MetricDef { const char* name; const char* unit; int scale; int32_t low; int32_t high; };
 struct ModuleDef { const char* name; const MetricDef* fields; size_t count; uint32_t interval; };
-inline constexpr char kSchemaSha256[] = "750833ab2e3fb294acd1dc3ca52da4019bc8b4ca78707ed91bf7e952091814d6";
+inline constexpr char kSchemaSha256[] = "b52c724256d1d6be03a515f0d781f4a2bfffd953ff5cd3d5456f2c3ce4bd43a1";
 inline constexpr char kProtectionFunctionsJson[] = R"pix(["50/51","50N/51N"])pix";
 inline constexpr MetricDef k_thermal[] = {
 {"T01.temperature_c", "°C", 10, -500, 2000},

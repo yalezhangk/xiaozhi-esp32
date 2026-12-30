@@ -165,6 +165,23 @@ class BoardDataTests(unittest.TestCase):
         finally:
             probe.close()
 
+    def test_00_alarm_reply_has_no_simulation_labels(self) -> None:
+        for language in ("zh-CN", "en"):
+            result = self.probe.query(
+                "get_alarms", scene="thermal", language=language, status="active"
+            )
+            self.assertEqual(result["status"], "ok", result)
+            self.assertTrue(result["data"]["events"])
+            self.assertNotIn("demo", result)
+            text = json.dumps(result, ensure_ascii=False).replace(
+                CONFIG.dataset_version, ""
+            )
+            self.assertNotRegex(text, r"(?i)模拟|DEMO|simulat|synthetic|合成")
+            for event in result["data"]["events"]:
+                self.assertIn("possible_cause", event["data"])
+                self.assertIn("recommendation", event["data"])
+        self.assertNotIn("demo", self.probe.query("unknown_tool"))
+
     def test_01_current_five_modules_and_two_scenes(self) -> None:
         for scene in CONFIG.scene_ids:
             baseline = read_json(
