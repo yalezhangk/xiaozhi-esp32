@@ -295,7 +295,10 @@ def _print_wake_word_list(wake_words: list[dict[str, object]]) -> None:
             f"{str(item['model']):<{model_width}}  "
             f"{str(item['phrase']):<{phrase_width}}  {targets}"
         )
-    print("\nSpecial values: nihaoxiaozhi, hiesp, disabled")
+    print(
+        "\nSpecial values: nihaoxiaozhi, hiesp, "
+        "hi_baiying (ESP32-S3 MultiNet5), disabled"
+    )
 
 
 def _board_supports_wake_word(
@@ -353,12 +356,26 @@ def _wake_word_sdkconfig_options(
         options.append("CONFIG_WAKE_WORD_DISABLED=y")
         return normalized, options, ["CONFIG_WAKE_WORD_DISABLED"]
 
+    if normalized == "hi_baiying":
+        if target != "esp32s3":
+            raise ValueError("hi_baiying requires ESP32-S3 and PSRAM")
+        implementation = "CONFIG_USE_CUSTOM_WAKE_WORD"
+        model_symbol = "CONFIG_SR_MN_CN_MULTINET5_RECOGNITION_QUANT8"
+        options.extend((
+            f"{implementation}=y",
+            f"{model_symbol}=y",
+            'CONFIG_CUSTOM_WAKE_WORD="hai bai ying"',
+            'CONFIG_CUSTOM_WAKE_WORD_DISPLAY="Hi, 百应"',
+            "CONFIG_CUSTOM_WAKE_WORD_THRESHOLD=60",
+        ))
+        return normalized, options, [implementation, model_symbol]
+
     if target not in _ESP_WAKE_WORD_TARGETS | _AFE_WAKE_WORD_TARGETS:
         raise ValueError(f"Wake-word selection is not supported for target {target}")
     if not _WAKE_WORD_MODEL_PATTERN.fullmatch(normalized):
         raise ValueError(
             f"Invalid wake word {wake_word!r}. Use 'disabled', "
-            "'nihaoxiaozhi', 'hiesp', or an ESP-SR model name such as "
+            "'nihaoxiaozhi', 'hiesp', 'hi_baiying', or an ESP-SR model name such as "
             "'wn9_jarvis_tts'."
         )
     if target in _LITE_WAKE_WORD_TARGETS and not normalized.startswith("wn9s_"):
@@ -1619,6 +1636,8 @@ def build_board(
                 requested_wake_word = (
                     "nihaoxiaozhi" if selected_language in {"zh-CN", "zh-TW"} else "hiesp"
                 )
+                if board_type == "alientek/atk-dnesp32s3":
+                    requested_wake_word = "hi_baiying"
         (
             selected_wake_word,
             wake_word_options,
@@ -1630,6 +1649,11 @@ def build_board(
                 "check the board opt-out and target PSRAM requirements."
             )
         user_options.extend(wake_word_options)
+        if (
+            selected_wake_word == "hi_baiying"
+            and selected_language not in {"zh-CN", "zh-TW"}
+        ):
+            user_options.append('CONFIG_CUSTOM_WAKE_WORD_DISPLAY="Hi, Baiying"')
         validation_symbols.append((wake_word_symbols, "--wake-word"))
 
         # A build entry may carry semantic defaults to preserve an existing
@@ -1781,7 +1805,9 @@ def main(argv: Optional[list[str]] = None) -> None:
         metavar="MODEL",
         help=(
             "Wake-word model (for example wn9_jarvis_tts), "
-            "'nihaoxiaozhi', 'hiesp', or 'disabled'. Defaults to nihaoxiaozhi "
+            "'hi_baiying' (Chinese MultiNet5 on ESP32-S3), "
+            "'nihaoxiaozhi', 'hiesp', or 'disabled'. RMA defaults to hi_baiying; "
+            "other boards default to nihaoxiaozhi "
             "for zh-CN/zh-TW and hiesp otherwise; disabled on unsupported boards"
         ),
     )

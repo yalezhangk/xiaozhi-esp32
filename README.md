@@ -76,10 +76,10 @@ py -3 -m venv .venv
 推荐使用仓库的统一构建入口。它会根据板型配置选择芯片目标、写入板型配置、准备 `sdkconfig`，然后调用 ESP-IDF 完成构建和合并固件：
 
 ```powershell
-& .\.venv\Scripts\python.exe scripts\build.py alientek/atk-dnesp32s3 --name atk-dnesp32s3 --language zh-CN --wake-word wn9_nihaobaiying_tts2
+& .\.venv\Scripts\python.exe scripts\build.py alientek/atk-dnesp32s3 --name atk-dnesp32s3 --language zh-CN --wake-word hi_baiying
 ```
 
-RMA 演示使用“你好百应”唤醒词。`--language zh-CN` 只设置固件语言；省略 `--wake-word` 时，构建脚本会为中文默认选择“你好小智”。
+RMA 演示使用“Hi, 百应”（英文提示为“Hi, Baiying”），两种语言都读英文 Hi + 中文“百应”。本板省略 `--wake-word` 也默认选择 `hi_baiying`：离线中文 MultiNet5 `mn5q8_cn`、命令 `hai bai ying`、阈值 0.60，不启用旧 WakeNet。`--language` 仅改变固件语言及提示文案，不改变识别模型。其他板的默认规则保持现状。模型资源必须随应用一起烧录，不能仅更新 `xiaozhi.bin`。验收、日志及旧方案回退见 [RMA 唤醒词说明](docs/rma_demo/RMA_HI_BAIYING_WAKE_WORD.md)。
 
 常用选项：
 
@@ -88,7 +88,7 @@ RMA 演示使用“你好百应”唤醒词。`--language zh-CN` 只设置固件
 & .\.venv\Scripts\python.exe scripts\build.py --list-boards
 
 # 编译英文固件
-& .\.venv\Scripts\python.exe scripts\build.py alientek/atk-dnesp32s3 --name atk-dnesp32s3 --language en-US --wake-word wn9_nihaobaiying_tts2
+& .\.venv\Scripts\python.exe scripts\build.py alientek/atk-dnesp32s3 --name atk-dnesp32s3 --language en-US --wake-word hi_baiying
 
 # 查看构建脚本帮助
 & .\.venv\Scripts\python.exe scripts\build.py --help

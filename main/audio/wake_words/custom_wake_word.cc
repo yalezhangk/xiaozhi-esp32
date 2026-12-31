@@ -81,7 +81,6 @@ void CustomWakeWord::ParseWakenetModelConfig() {
     cJSON_Delete(root);
 }
 
-
 bool CustomWakeWord::Initialize(AudioCodec* codec, srmodel_list_t* models_list) {
     codec_ = codec;
     commands_.clear();
@@ -90,14 +89,19 @@ bool CustomWakeWord::Initialize(AudioCodec* codec, srmodel_list_t* models_list) 
         language_ = "cn";
         models_ = esp_srmodel_init("model");
         owns_models_ = models_ != nullptr;
-#ifdef CONFIG_CUSTOM_WAKE_WORD
-        threshold_ = CONFIG_CUSTOM_WAKE_WORD_THRESHOLD / 100.0f;
-        commands_.push_back({CONFIG_CUSTOM_WAKE_WORD, CONFIG_CUSTOM_WAKE_WORD_DISPLAY, "wake"});
-#endif
     } else {
         models_ = models_list;
         ParseWakenetModelConfig();
     }
+
+    // Explicit firmware settings take precedence over downloaded asset metadata.
+    // Display text can change with the build language; recognition stays Chinese.
+#if CONFIG_USE_CUSTOM_WAKE_WORD
+    language_ = "cn";
+    threshold_ = CONFIG_CUSTOM_WAKE_WORD_THRESHOLD / 100.0f;
+    commands_.clear();
+    commands_.push_back({CONFIG_CUSTOM_WAKE_WORD, CONFIG_CUSTOM_WAKE_WORD_DISPLAY, "wake"});
+#endif
 
     if (models_ == nullptr || models_->num == -1) {
         ESP_LOGE(TAG, "Failed to initialize wakenet model");
@@ -106,26 +110,57 @@ bool CustomWakeWord::Initialize(AudioCodec* codec, srmodel_list_t* models_list) 
 
     // 初始化 multinet (命令词识别)
     mn_name_ = esp_srmodel_filter(models_, ESP_MN_PREFIX, language_.c_str());
+#if !CONFIG_USE_CUSTOM_WAKE_WORD
     if (mn_name_ == nullptr) {
-        ESP_LOGW(TAG, "Language '%s' multinet not found, falling back to any multinet model", language_.c_str());
+        ESP_LOGW(TAG, "Language '%s' multinet not found, falling back to any multinet model",
+                 language_.c_str());
         mn_name_ = esp_srmodel_filter(models_, ESP_MN_PREFIX, NULL);
     }
+#endif
     if (mn_name_ == nullptr) {
         ESP_LOGE(TAG, "Failed to initialize multinet, mn_name is nullptr");
-        ESP_LOGI(TAG, "Please refer to https://pcn7cs20v8cr.feishu.cn/wiki/CpQjwQsCJiQSWSkYEvrcxcbVnwh to add custom wake word");
+        ESP_LOGI(TAG,
+                 "Please refer to https://pcn7cs20v8cr.feishu.cn/wiki/CpQjwQsCJiQSWSkYEvrcxcbVnwh "
+                 "to add custom wake word");
         return false;
     }
 
     multinet_ = esp_mn_handle_from_name(mn_name_);
+    if (multinet_ == nullptr || commands_.empty()) {
+        ESP_LOGE(TAG, "MultiNet interface or wake commands unavailable");
+        return false;
+    }
+    const size_t internal_before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    const size_t psram_before = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
     multinet_model_data_ = multinet_->create(mn_name_, duration_);
+    if (multinet_model_data_ == nullptr) {
+        ESP_LOGE(TAG, "Failed to create MultiNet model %s", mn_name_);
+        return false;
+    }
     multinet_->set_det_threshold(multinet_model_data_, threshold_);
     input_buffer_.reserve(multinet_->get_samp_chunksize(multinet_model_data_));
-    esp_mn_commands_clear();
-    for (int i = 0; i < commands_.size(); i++) {
-        esp_mn_commands_add(i + 1, commands_[i].command.c_str());
+    if (esp_mn_commands_alloc(multinet_, multinet_model_data_) != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to allocate MultiNet commands");
+        return false;
     }
-    esp_mn_commands_update();
-    
+    for (int i = 0; i < commands_.size(); i++) {
+        if (esp_mn_commands_add(i + 1, commands_[i].command.c_str()) != ESP_OK) {
+            ESP_LOGE(TAG, "Invalid MultiNet command: %s", commands_[i].command.c_str());
+            return false;
+        }
+        ESP_LOGI(TAG, "Wake command %d: %s (display=%s)", i + 1, commands_[i].command.c_str(),
+                 commands_[i].text.c_str());
+    }
+    if (esp_mn_commands_update() != nullptr) {
+        ESP_LOGE(TAG, "Failed to activate MultiNet commands");
+        return false;
+    }
+    ESP_LOGI(TAG, "MultiNet ready: model=%s language=%s threshold=%.2f duration=%dms", mn_name_,
+             language_.c_str(), threshold_, duration_);
+    ESP_LOGI(TAG, "MultiNet heap: internal=%u->%u PSRAM=%u->%u", internal_before,
+             heap_caps_get_free_size(MALLOC_CAP_INTERNAL), psram_before,
+             heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+
     multinet_->print_active_speech_commands(multinet_model_data_);
 #if CONFIG_SEND_WAKE_WORD_DATA
     if (!wake_word_audio_cache_.Initialize(16000 * 2)) {
@@ -135,7 +170,8 @@ bool CustomWakeWord::Initialize(AudioCodec* codec, srmodel_list_t* models_list) 
     return true;
 }
 
-void CustomWakeWord::OnWakeWordDetected(std::function<void(const std::string& wake_word)> callback) {
+void CustomWakeWord::OnWakeWordDetected(
+    std::function<void(const std::string& wake_word)> callback) {
     wake_word_detected_callback_ = callback;
 }
 
@@ -161,6 +197,9 @@ void CustomWakeWord::Stop() {
 
     std::lock_guard<std::mutex> lock(input_buffer_mutex_);
     input_buffer_.clear();
+    if (multinet_model_data_ != nullptr) {
+        multinet_->clean(multinet_model_data_);
+    }
 }
 
 void CustomWakeWord::Feed(const std::vector<int16_t>& data) {
@@ -201,15 +240,25 @@ void CustomWakeWord::FeedSamples(const int16_t* data, size_t samples, bool mono)
         
         if (mn_state == ESP_MN_STATE_DETECTED) {
             esp_mn_results_t *mn_result = multinet_->get_results(multinet_model_data_);
+            if (mn_result == nullptr) {
+                multinet_->clean(multinet_model_data_);
+                input_buffer_.clear();
+                return;
+            }
             for (int i = 0; i < mn_result->num && running_; i++) {
-                ESP_LOGI(TAG, "Custom wake word detected: command_id=%d, string=%s, prob=%f", 
-                        mn_result->command_id[i], mn_result->string, mn_result->prob[i]);
-                auto& command = commands_[mn_result->command_id[i] - 1];
+                ESP_LOGI(TAG, "Custom wake word detected: command_id=%d, string=%s, prob=%f",
+                         mn_result->command_id[i], mn_result->string, mn_result->prob[i]);
+                const int command_id = mn_result->command_id[i];
+                if (command_id < 1 || command_id > static_cast<int>(commands_.size())) {
+                    ESP_LOGW(TAG, "Ignoring invalid MultiNet command ID: %d", command_id);
+                    continue;
+                }
+                auto& command = commands_[command_id - 1];
                 if (command.action == "wake") {
                     last_detected_wake_word_ = command.text;
                     running_ = false;
                     input_buffer_.clear();
-                    
+
                     if (wake_word_detected_callback_) {
                         wake_word_detected_callback_(last_detected_wake_word_);
                     }

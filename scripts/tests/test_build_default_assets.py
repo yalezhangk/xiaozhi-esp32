@@ -18,6 +18,23 @@ SPEC.loader.exec_module(BUILD)
 
 
 class BuildDefaultAssetsTest(unittest.TestCase):
+    def test_hi_baiying_configuration_reaches_asset_metadata(self) -> None:
+        spec = importlib.util.spec_from_file_location("build", ROOT / "scripts/build.py")
+        assert spec is not None and spec.loader is not None
+        build = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(build)
+        _, options, _ = build._wake_word_sdkconfig_options("hi_baiying", "esp32s3")
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "sdkconfig"
+            config.write_text("\n".join(options), encoding="utf-8")
+            self.assertEqual(BUILD.read_wakenet_from_sdkconfig(str(config)), [])
+            self.assertEqual(BUILD.read_multinet_from_sdkconfig(str(config)), ["mn5q8_cn"])
+            self.assertEqual(
+                BUILD.read_custom_wake_word_from_sdkconfig(str(config)),
+                {"wake_word": "hai bai ying", "display": "Hi, 百应", "threshold": 0.6},
+            )
+            self.assertEqual(BUILD.get_language_from_multinet_models(["mn5q8_cn"]), "cn")
+
     def test_text_font_metadata_uses_bundle_charset_size_and_bpp(self):
         with tempfile.TemporaryDirectory() as directory:
             assets = Path(directory)

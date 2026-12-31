@@ -12,7 +12,7 @@
 
 ## 行为与退出
 
-- 空闲态识别“你好，百应”：进入本地权限页，不立即开启云端会话。会话中唤醒打断沿用原有语音路径。
+- 空闲态识别“Hi, 百应”（英文提示 `Hi, Baiying`）：进入本地权限页，不立即开启云端会话。会话中唤醒打断沿用原有语音路径。当前识别配置见 [唤醒词说明](RMA_HI_BAIYING_WAKE_WORD.md)；下文历史日志及旧构建结论保留当时配置。
 - 第 0 秒起：播放第一段，预览任务按 100 ms 周期取真实帧；沿用 PIX 的 224×168 RGB565、方向、缩放和颜色转换。
 - 第一段全部入队、资源入队任务退出且播放完全排空后：立即显示固定结果，摄像头可用时开始第二段，正常约在第 6.54 秒。不再等待第 7 秒。
 - 第二段全部入队、资源入队任务退出且播放完全排空后：立即停止预览，不额外预留展示时间。两段包时长合计 11.10 秒，实际时点还包含任务调度与音频启动开销；播放延迟时仍完整播完，不按固定总时限截断或跳过第二段。
@@ -55,7 +55,7 @@ Set-Location C:\job_docs\xiaozhi_ai\xiaozhi-esp32-rma
 . ./tools/rma_demo/enter_build_env.ps1
 Get-Content (Join-Path $env:IDF_PATH 'tools/cmake/version.cmake') | Select-Object -First 3
 & ./.venv/Scripts/python.exe --version
-& ./.venv/Scripts/python.exe scripts/build.py alientek/atk-dnesp32s3 --name atk-dnesp32s3 --language zh-CN --wake-word wn9_nihaobaiying_tts2
+& ./.venv/Scripts/python.exe scripts/build.py alientek/atk-dnesp32s3 --name atk-dnesp32s3 --language zh-CN --wake-word hi_baiying
 ```
 
 产物：`build/xiaozhi.bin`（应用）、`build/merged-binary.bin`（合并镜像）。`idf.py flash` 按当前构建的 `flash_args` 写入各分区，无须手动选择旧镜像。
@@ -104,7 +104,7 @@ LCD 主机渲染新增 `permission`、`permission-result`、`permission-unavaila
 
 尚待用户手动烧录后逐项验收，主机渲染/串口日志不能替代 LCD 和扬声器：
 
-1. 启动看到 RMA 待机页，“你好，百应”进入权限识别页。
+1. 启动看到 RMA 待机页，“Hi, 百应”进入权限识别页。
 2. 摄像头前移动手掌，确认真实画面实时变化，方向、颜色和裁切正确，无旧页面抢占。
 3. 听到两段实际声音，第一段为 RM AirSet 文案；第二段与未注册结果页同步，完整且顺序正确。
 4. 两段完整播完后立即退出预览并进入 RMA 首页，包时长合计约 11.10 秒，允许实际任务调度、音频启动和资源清理开销；没有固定展示等待，首页不立即被 idle/listening/待机或旧异步结果覆盖。

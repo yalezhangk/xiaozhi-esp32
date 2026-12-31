@@ -174,7 +174,7 @@ void UiView::Create(lv_obj_t* parent) {
         lv_obj_set_style_bg_opa(support, LV_OPA_COVER, 0);
     }
     standby_hint_ = label("请说唤醒词", 8, 118, 304, 0xA9B9BE);
-    standby_title_ = label("你好，百应", 20, 142, 280, 0xF4F7F6);
+    standby_title_ = label("Hi, 百应", 20, 142, 280, 0xF4F7F6);
     standby_tagline_ = label("AI 智能运维助手", 20, 184, 280, 0x3DCD58);
     standby_footer_ = label("等待唤醒", 85, 213, 150, 0xA9B9BE);
     lv_obj_add_flag(standby_, LV_OBJ_FLAG_HIDDEN);
@@ -277,13 +277,20 @@ void UiView::ShowStandby(bool listening, bool online, bool english, const lv_fon
     };
     set_text(standby_status_, online ? (english ? "ONLINE" : "AI 在线")
                                      : (english ? "OFFLINE" : "AI 离线"));
-    set_text(standby_hint_, listening ? (english ? "AWAKE" : "已唤醒")
-                                      : (english ? "Say “Ni hao, Baiying”" : "请说唤醒词"));
+#if CONFIG_SR_WN_WN9_NIHAOBAIYING_TTS2
+    const char* wake_hint_en = "Say “Ni hao, Baiying”";
+    const char* wake_title_zh = "你好，百应";
+#else
+    const char* wake_hint_en = "Say “Hi, Baiying”";
+    const char* wake_title_zh = "Hi, 百应";
+#endif
+    set_text(standby_hint_,
+             listening ? (english ? "AWAKE" : "已唤醒") : (english ? wake_hint_en : "请说唤醒词"));
     set_text(standby_title_, listening ? (english ? "I'm here. Go ahead." : "我在，请讲")
-                                       : (english ? "" : "你好，百应"));
+                                       : (english ? "" : wake_title_zh));
     set_text(standby_tagline_, english ? "Smart RM AirSet assistant" : "AI 智能运维助手");
     set_text(standby_footer_, listening ? (english ? "Listening" : "正在聆听")
-                                     : (english ? "Waiting to wake" : "等待唤醒"));
+                                        : (english ? "Waiting to wake" : "等待唤醒"));
 }
 
 void UiView::UpdateStandbyFonts(const lv_font_t* text_font, const lv_font_t*) {

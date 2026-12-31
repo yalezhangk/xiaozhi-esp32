@@ -1500,6 +1500,17 @@ class LanguageBuildTests(unittest.TestCase):
                         )
                         validate.assert_any_call([expected.split("=", 1)[0]], "--language")
                         models = [item for item in fragment if item.startswith("CONFIG_SR_WN_")]
+                        if variant["board"] == "alientek/atk-dnesp32s3":
+                            self.assertEqual(models, [])
+                            self.assertIn("CONFIG_USE_CUSTOM_WAKE_WORD=y", fragment)
+                            self.assertIn(
+                                "CONFIG_SR_MN_CN_MULTINET5_RECOGNITION_QUANT8=y", fragment,
+                            )
+                            self.assertIn('CONFIG_CUSTOM_WAKE_WORD="hai bai ying"', fragment)
+                            self.assertIn("CONFIG_CUSTOM_WAKE_WORD_THRESHOLD=60", fragment)
+                            display = "Hi, 百应" if language in {"zh-CN", "zh-TW"} else "Hi, Baiying"
+                            self.assertIn(f'CONFIG_CUSTOM_WAKE_WORD_DISPLAY="{display}"', fragment)
+                            continue
                         if variant["wake_word_supported"]:
                             chinese = language in {"zh-CN", "zh-TW"}
                             if target in {"esp32c3", "esp32c5", "esp32c6"}:
@@ -1566,6 +1577,24 @@ class LanguageBuildTests(unittest.TestCase):
                     )
                     if expected is None:
                         self.assertIn("CONFIG_WAKE_WORD_DISABLED=y", fragment)
+
+    def test_rma_wakenet_rollback_disables_custom_detection(self) -> None:
+        with self.mock_idf() as (_, configure, _):
+            build.build_board(
+                "alientek/atk-dnesp32s3", name_filter="atk-dnesp32s3",
+                language="zh-CN", wake_word="wn9_nihaobaiying_tts2",
+                idf_version=(6, 1, 0),
+            )
+            fragment = configure.call_args.args[1]
+            self.assertIn("CONFIG_USE_AFE_WAKE_WORD=y", fragment)
+            self.assertIn("CONFIG_USE_CUSTOM_WAKE_WORD=n", fragment)
+            self.assertIn("CONFIG_SR_WN_WN9_NIHAOBAIYING_TTS2=y", fragment)
+            self.assertFalse(any(item.startswith("CONFIG_SR_MN_") for item in fragment))
+
+    def test_hi_baiying_rejects_incompatible_targets(self) -> None:
+        for target in ("esp32", "esp32c3", "esp32p4"):
+            with self.subTest(target=target), self.assertRaises(ValueError):
+                build._wake_word_sdkconfig_options("hi_baiying", target)
 
     def test_unavailable_wake_word_is_rejected_before_sdk_mutations(self):
         with self.mock_idf() as (prepare, configure, _):

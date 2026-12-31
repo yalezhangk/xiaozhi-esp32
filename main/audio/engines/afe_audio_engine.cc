@@ -80,6 +80,12 @@ bool AfeAudioEngine::Initialize(AudioCodec* codec, int frame_duration_ms,
         }
     }
 
+#if CONFIG_USE_CUSTOM_WAKE_WORD
+    if (multinet_model_name == nullptr) {
+        ESP_LOGE(TAG, "Custom wake word requires MultiNet assets; flash generated_assets.bin too");
+        return false;
+    }
+#endif
     if (multinet_model_name != nullptr) {
         wake_detector_ = WakeDetector::kMultiNet;
         custom_wake_word_ = std::make_unique<CustomWakeWord>();
